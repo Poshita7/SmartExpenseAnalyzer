@@ -1,11 +1,8 @@
-
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
   Dialog,
@@ -13,19 +10,32 @@ import {
   DialogContent,
   DialogTitle,
   Divider,
-  Grid,
+  LinearProgress,
   Paper,
   Stack,
   Typography
 } from "@mui/material";
 import {
-  History as HistoryIcon,
-  Visibility,
+  AccountBalanceWallet,
   Assessment,
   CalendarMonth,
-  AccountBalanceWallet
+  CheckCircleOutlineOutlined,
+  History as HistoryIcon,
+  Refresh,
+  Visibility,
+  WarningAmber
 } from "@mui/icons-material";
 import api from "../services/api";
+
+const COLORS = [
+  "#0d9488",
+  "#2457d6",
+  "#f59e0b",
+  "#7c3aed",
+  "#e11d48",
+  "#0284c7",
+  "#64748b"
+];
 
 const currency = (amount) =>
   new Intl.NumberFormat("en-IN", {
@@ -52,37 +62,38 @@ function History() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
       const response = await api.get("/api/analysis-history");
-
-      setRecords(
-        Array.isArray(response.data) ? response.data : []
-      );
+      setRecords(Array.isArray(response.data) ? response.data : []);
     } catch (err) {
       setError(
         err.response?.data?.detail ||
-        "Unable to retrieve your analysis history."
+          "Unable to retrieve your analysis history."
       );
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    fetchHistory();
   }, []);
 
-  const result = selected?.analysis_result || {};
-  const analytics = result.analytics || result;
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      if (active) {
+        await fetchHistory();
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [fetchHistory]);
 
-  const classification = result.classification || {};
-  const classifiedTransactions = Array.isArray(classification.transactions)
-    ? classification.transactions
-    : [];
+  const result = selected?.report?.analysis_result || {};
+  const analytics = result.analytics || result;
 
   const categories = Array.isArray(analytics.category_breakdown)
     ? analytics.category_breakdown
@@ -91,21 +102,17 @@ function History() {
   const anomalies = Array.isArray(result.anomalies || analytics.anomalies)
     ? result.anomalies || analytics.anomalies
     : [];
-
-  const budgetRecommendations = Array.isArray(result.budget_recommendations)
-    ? result.budget_recommendations
-    : [];
+  const flaggedAnomalies = anomalies.filter(
+    (item) => item.anomaly_status === "anomaly"
+  );
 
   const generalRecommendations = Array.isArray(result.general_recommendations)
     ? result.general_recommendations
     : [];
 
-  const informationGaps = Array.isArray(result.information_gaps)
-    ? result.information_gaps
-    : [];
-
   return (
-    <Box>
+    <Box sx={{ width: "100%" }}>
+      {/* Header */}
       <Box
         display="flex"
         justifyContent="space-between"
@@ -115,34 +122,45 @@ function History() {
         mb={3}
       >
         <Box>
-          <Typography variant="h4" fontWeight={700} color="#172b4d">
+          <Typography
+            variant="h4"
+            fontWeight={780}
+            color="#102a43"
+            letterSpacing={-0.7}
+          >
             Analysis History
           </Typography>
-
-          <Typography color="text.secondary" sx={{ mt: 0.7 }}>
-            Access your previously generated AI expense reports.
+          <Typography color="#64748b" fontSize={13.5} sx={{ mt: 0.4 }}>
+            Review your saved AI expense reports.
           </Typography>
         </Box>
 
         <Button
           variant="outlined"
-          startIcon={<HistoryIcon />}
+          size="small"
+          startIcon={<Refresh />}
           onClick={fetchHistory}
-          sx={{ borderRadius: 2 }}
+          sx={{
+            textTransform: "none",
+            borderRadius: 2,
+            borderColor: "#cbd5e1",
+            color: "#334155",
+            fontWeight: 600
+          }}
         >
           Refresh History
         </Button>
       </Box>
 
       {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
+        <Alert severity="error" sx={{ mb: 3, borderRadius: 2 }}>
           {error}
         </Alert>
       )}
 
       {loading ? (
         <Box sx={{ minHeight: 300, display: "grid", placeItems: "center" }}>
-          <CircularProgress />
+          <CircularProgress sx={{ color: "#0d9488" }} />
         </Box>
       ) : records.length === 0 ? (
         <Paper
@@ -150,74 +168,128 @@ function History() {
           sx={{
             p: 5,
             textAlign: "center",
-            border: "1px solid #e7edf5",
+            border: "1px solid #e2e8f0",
             borderRadius: 3
           }}
         >
-          <Assessment sx={{ fontSize: 55, color: "#9aabc4", mb: 1 }} />
-
-          <Typography variant="h6" fontWeight={700} color="#172b4d">
+          <Assessment sx={{ fontSize: 52, color: "#94a3b8", mb: 1 }} />
+          <Typography variant="h6" fontWeight={700} color="#102a43">
             No analysis reports yet
           </Typography>
-
-          <Typography color="text.secondary" sx={{ mt: 1 }}>
-            Your completed AI expense analyses will appear here.
+          <Typography color="#64748b" fontSize={13.5} sx={{ mt: 0.8 }}>
+            Run an AI analysis from the Dashboard to save your first report.
           </Typography>
         </Paper>
       ) : (
         <>
-          <Grid container spacing={2.5} sx={{ mb: 3 }}>
-            <Grid item xs={12} sm={6}>
-              <Card
-                elevation={0}
-                sx={{ border: "1px solid #e7edf5", borderRadius: 3 }}
+          {/* Summary Strip (Full-Width CSS Grid) */}
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: { xs: "1fr", sm: "1fr 1fr" },
+              gap: 2,
+              mb: 3
+            }}
+          >
+            <Paper
+              elevation={0}
+              sx={{
+                p: 2.6,
+                border: "1px solid #e2e8f0",
+                borderLeft: "4px solid #2457d6",
+                borderRadius: 3,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center"
+              }}
+            >
+              <Box>
+                <Typography
+                  fontSize={12}
+                  fontWeight={700}
+                  color="#64748b"
+                  letterSpacing={0.5}
+                >
+                  SAVED REPORTS
+                </Typography>
+                <Typography
+                  fontSize={28}
+                  fontWeight={800}
+                  color="#102a43"
+                  sx={{ mt: 0.5 }}
+                >
+                  {records.length}
+                </Typography>
+              </Box>
+              <Box
+                sx={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 2.5,
+                  bgcolor: "#eff6ff",
+                  color: "#2457d6",
+                  display: "grid",
+                  placeItems: "center"
+                }}
               >
-                <CardContent>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Box>
-                      <Typography fontSize={13} color="text.secondary">
-                        Saved Reports
-                      </Typography>
-                      <Typography variant="h4" fontWeight={700} color="#172b4d" sx={{ mt: 1 }}>
-                        {records.length}
-                      </Typography>
-                    </Box>
-                    <HistoryIcon sx={{ fontSize: 35, color: "#2457d6" }} />
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
+                <HistoryIcon />
+              </Box>
+            </Paper>
 
-            <Grid item xs={12} sm={6}>
-              <Card
-                elevation={0}
-                sx={{ border: "1px solid #e7edf5", borderRadius: 3 }}
+            <Paper
+              elevation={0}
+              sx={{
+                p: 2.6,
+                border: "1px solid #e2e8f0",
+                borderLeft: "4px solid #0d9488",
+                borderRadius: 3,
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center"
+              }}
+            >
+              <Box>
+                <Typography
+                  fontSize={12}
+                  fontWeight={700}
+                  color="#64748b"
+                  letterSpacing={0.5}
+                >
+                  LATEST REPORT EXPENSES
+                </Typography>
+                <Typography
+                  fontSize={28}
+                  fontWeight={800}
+                  color="#102a43"
+                  sx={{ mt: 0.5 }}
+                >
+                  {currency(records[0]?.total_expenses)}
+                </Typography>
+              </Box>
+              <Box
+                sx={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 2.5,
+                  bgcolor: "#f0fdfa",
+                  color: "#0d9488",
+                  display: "grid",
+                  placeItems: "center"
+                }}
               >
-                <CardContent>
-                  <Stack direction="row" justifyContent="space-between">
-                    <Box>
-                      <Typography fontSize={13} color="text.secondary">
-                        Latest Report Expenses
-                      </Typography>
-                      <Typography variant="h4" fontWeight={700} color="#172b4d" sx={{ mt: 1 }}>
-                        {currency(records[0]?.total_expenses)}
-                      </Typography>
-                    </Box>
-                    <AccountBalanceWallet sx={{ fontSize: 35, color: "#16865b" }} />
-                  </Stack>
-                </CardContent>
-              </Card>
-            </Grid>
-          </Grid>
+                <AccountBalanceWallet />
+              </Box>
+            </Paper>
+          </Box>
 
-          <Stack spacing={2}>
+          {/* Per-User Numbered Report Cards (1..N) */}
+          <Stack spacing={1.8}>
             {records.map((record, index) => {
+              const userReportNumber = records.length - index;
               const savedResult = record.analysis_result || {};
               const savedAnalytics = savedResult.analytics || savedResult;
-
-              const expenseCount = Number(
-                savedAnalytics.expense_count || 0
-              );
+              const expenseCount = Number(savedAnalytics.expense_count || 0);
+              const topCat = savedAnalytics.highest_spending_category;
 
               return (
                 <Paper
@@ -225,74 +297,131 @@ function History() {
                   elevation={0}
                   sx={{
                     p: 2.5,
-                    border: "1px solid #e7edf5",
-                    borderRadius: 3
+                    border:
+                      index === 0
+                        ? "1px solid #99f6e4"
+                        : "1px solid #e2e8f0",
+                    borderRadius: 3,
+                    bgcolor: index === 0 ? "#fcfffe" : "#ffffff",
+                    transition: "all 0.15s ease",
+                    "&:hover": {
+                      boxShadow: "0 6px 20px rgba(15, 23, 42, 0.05)"
+                    }
                   }}
                 >
-                  <Stack
-                    direction={{ xs: "column", sm: "row" }}
-                    justifyContent="space-between"
-                    alignItems={{ xs: "flex-start", sm: "center" }}
-                    gap={2}
+                  <Box
+                    sx={{
+                      display: "flex",
+                      flexDirection: { xs: "column", sm: "row" },
+                      justifyContent: "space-between",
+                      alignItems: { xs: "flex-start", sm: "center" },
+                      gap: 2
+                    }}
                   >
-                    <Box flex={1}>
-                      <Stack direction="row" spacing={1} alignItems="center" mb={1}>
-                        <Typography fontWeight={700} color="#172b4d">
-                          Analysis Report #{record.id}
+                    <Box>
+                      <Stack
+                        direction="row"
+                        spacing={1}
+                        alignItems="center"
+                        mb={0.8}
+                      >
+                        <Typography
+                          fontWeight={750}
+                          fontSize={16}
+                          color="#102a43"
+                        >
+                          Analysis Report #{userReportNumber}
                         </Typography>
-
                         {index === 0 && (
                           <Chip
                             label="Latest"
                             size="small"
                             color="primary"
+                            sx={{ fontWeight: 700, height: 22 }}
+                          />
+                        )}
+                        {topCat && (
+                          <Chip
+                            label={`Top: ${topCat}`}
+                            size="small"
+                            variant="outlined"
+                            sx={{ fontSize: 11, height: 22 }}
                           />
                         )}
                       </Stack>
 
                       <Stack
                         direction={{ xs: "column", sm: "row" }}
-                        spacing={{ xs: 0.5, sm: 2 }}
+                        spacing={{ xs: 0.6, sm: 2.5 }}
                         flexWrap="wrap"
                       >
                         <Stack direction="row" spacing={0.7} alignItems="center">
-                          <CalendarMonth sx={{ fontSize: 16, color: "#718096" }} />
-                          <Typography fontSize={13} color="text.secondary">
+                          <CalendarMonth
+                            sx={{ fontSize: 16, color: "#64748b" }}
+                          />
+                          <Typography fontSize={13} color="#64748b">
                             {formatDate(record.created_at)}
                           </Typography>
                         </Stack>
 
                         <Stack direction="row" spacing={0.7} alignItems="center">
-                          <Assessment sx={{ fontSize: 16, color: "#718096" }} />
-                          <Typography fontSize={13} color="text.secondary">
+                          <Assessment sx={{ fontSize: 16, color: "#64748b" }} />
+                          <Typography fontSize={13} color="#64748b">
                             {expenseCount > 0
-                              ? `${expenseCount} expense transactions`
-                              : "Saved analysis report"}
+                              ? `${expenseCount} expenses analyzed`
+                              : "Saved report"}
                           </Typography>
                         </Stack>
                       </Stack>
                     </Box>
 
-                    <Box textAlign={{ xs: "left", sm: "right" }}>
-                      <Typography fontSize={12} color="text.secondary">
-                        Total Expenses
-                      </Typography>
-
-                      <Typography variant="h6" fontWeight={700} color="#172b4d">
-                        {currency(record.total_expenses)}
-                      </Typography>
+                    <Stack
+                      direction={{ xs: "row", sm: "column" }}
+                      alignItems={{ xs: "center", sm: "flex-end" }}
+                      justifyContent="space-between"
+                      width={{ xs: "100%", sm: "auto" }}
+                      spacing={0.8}
+                    >
+                      <Box textAlign={{ xs: "left", sm: "right" }}>
+                        <Typography fontSize={11.5} color="#64748b">
+                          Total Expenses
+                        </Typography>
+                        <Typography
+                          fontSize={20}
+                          fontWeight={800}
+                          color="#102a43"
+                        >
+                          {currency(record.total_expenses)}
+                        </Typography>
+                      </Box>
 
                       <Button
                         variant="outlined"
                         size="small"
                         startIcon={<Visibility />}
-                        onClick={() => setSelected(record)}
-                        sx={{ mt: 1, borderRadius: 2 }}
+                        onClick={() =>
+                          setSelected({
+                            report: record,
+                            number: userReportNumber
+                          })
+                        }
+                        sx={{
+                          textTransform: "none",
+                          borderRadius: 2,
+                          fontWeight: 650,
+                          borderColor: "#cbd5e1",
+                          color: "#1e293b",
+                          "&:hover": {
+                            borderColor: "#0d9488",
+                            color: "#0d9488",
+                            bgcolor: "#f0fdfa"
+                          }
+                        }}
                       >
                         View Report
                       </Button>
-                    </Box>
-                  </Stack>
+                    </Stack>
+                  </Box>
                 </Paper>
               );
             })}
@@ -300,248 +429,261 @@ function History() {
         </>
       )}
 
+      {/* Short & Practical Report Modal */}
       <Dialog
         open={Boolean(selected)}
         onClose={() => setSelected(null)}
         fullWidth
-        maxWidth="md"
+        maxWidth="sm"
       >
         {selected && (
           <>
-            <DialogTitle>
-              <Typography fontWeight={700} variant="h6" color="#172b4d">
-                Analysis Report #{selected.id}
-              </Typography>
-              <Typography fontSize={12} color="text.secondary">
-                Generated on {formatDate(selected.created_at)}
-              </Typography>
+            <DialogTitle sx={{ pb: 1.5 }}>
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+              >
+                <Box>
+                  <Typography fontWeight={780} fontSize={18} color="#102a43">
+                    Analysis Report #{selected.number}
+                  </Typography>
+                  <Typography fontSize={12} color="#64748b">
+                    {formatDate(selected.report.created_at)}
+                  </Typography>
+                </Box>
+                <Chip
+                  size="small"
+                  icon={
+                    flaggedAnomalies.length > 0 ? (
+                      <WarningAmber sx={{ fontSize: 15 }} />
+                    ) : (
+                      <CheckCircleOutlineOutlined sx={{ fontSize: 15 }} />
+                    )
+                  }
+                  color={flaggedAnomalies.length > 0 ? "warning" : "success"}
+                  label={
+                    flaggedAnomalies.length > 0
+                      ? `${flaggedAnomalies.length} unusual`
+                      : "No anomalies"
+                  }
+                  sx={{ fontWeight: 650 }}
+                />
+              </Stack>
             </DialogTitle>
 
             <DialogContent dividers>
-              <Grid container spacing={2} sx={{ mb: 2 }}>
-                <Grid item xs={12} sm={6}>
-                  <Paper
-                    elevation={0}
-                    sx={{ p: 2, background: "#f5f7fc", borderRadius: 2 }}
+              {/* Compact 3-Metric Summary */}
+              <Box
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, 1fr)",
+                  gap: 1.5,
+                  mb: 2.5
+                }}
+              >
+                <Box
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 2,
+                    bgcolor: "#f8fafc",
+                    border: "1px solid #e2e8f0"
+                  }}
+                >
+                  <Typography fontSize={11} color="#64748b" fontWeight={600}>
+                    TOTAL SPENT
+                  </Typography>
+                  <Typography fontSize={16} fontWeight={800} color="#102a43">
+                    {currency(selected.report.total_expenses)}
+                  </Typography>
+                </Box>
+
+                <Box
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 2,
+                    bgcolor: "#f8fafc",
+                    border: "1px solid #e2e8f0"
+                  }}
+                >
+                  <Typography fontSize={11} color="#64748b" fontWeight={600}>
+                    AVG EXPENSE
+                  </Typography>
+                  <Typography fontSize={16} fontWeight={800} color="#102a43">
+                    {currency(analytics.average_expense)}
+                  </Typography>
+                </Box>
+
+                <Box
+                  sx={{
+                    p: 1.5,
+                    borderRadius: 2,
+                    bgcolor: "#f0fdfa",
+                    border: "1px solid #ccfbf1"
+                  }}
+                >
+                  <Typography fontSize={11} color="#0f766e" fontWeight={600}>
+                    TOP CATEGORY
+                  </Typography>
+                  <Typography
+                    fontSize={15}
+                    fontWeight={800}
+                    color="#0d9488"
+                    noWrap
                   >
-                    <Typography fontSize={12} color="text.secondary">
-                      Total Expenses
-                    </Typography>
-                    <Typography variant="h5" fontWeight={700}>
-                      {currency(selected.total_expenses)}
-                    </Typography>
-                  </Paper>
-                </Grid>
+                    {analytics.highest_spending_category || "—"}
+                  </Typography>
+                </Box>
+              </Box>
 
-                <Grid item xs={12} sm={6}>
-                  <Paper
-                    elevation={0}
-                    sx={{ p: 2, background: "#f5f7fc", borderRadius: 2 }}
-                  >
-                    <Typography fontSize={12} color="text.secondary">
-                      Average Expense
-                    </Typography>
-                    <Typography variant="h5" fontWeight={700}>
-                      {currency(analytics.average_expense)}
-                    </Typography>
-                  </Paper>
-                </Grid>
-              </Grid>
-
-              {analytics.highest_spending_category && (
-                <Typography fontSize={14} sx={{ mb: 2 }}>
-                  <strong>Highest spending category:</strong>{" "}
-                  {analytics.highest_spending_category}
-                </Typography>
-              )}
-
+              {/* Top Categories */}
               {categories.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Category Breakdown
+                <Box mb={2.5}>
+                  <Typography
+                    fontSize={12}
+                    fontWeight={750}
+                    color="#334155"
+                    letterSpacing={0.4}
+                    mb={1.2}
+                  >
+                    CATEGORY BREAKDOWN
                   </Typography>
-
-                  {categories.map((item, index) => (
-                    <Box
-                      key={`${item.category}-${index}`}
-                      display="flex"
-                      justifyContent="space-between"
-                      gap={2}
-                      py={1}
-                    >
-                      <Typography fontSize={13}>
-                        {item.category} ({item.percentage}%)
-                      </Typography>
-                      <Typography fontSize={13} fontWeight={700}>
-                        {currency(item.total_amount)}
-                      </Typography>
-                    </Box>
-                  ))}
-                </>
+                  <Stack spacing={1}>
+                    {categories.slice(0, 5).map((item, idx) => (
+                      <Box key={`${item.category}-${idx}`}>
+                        <Box
+                          display="flex"
+                          justifyContent="space-between"
+                          mb={0.3}
+                        >
+                          <Typography fontSize={12.5} fontWeight={600}>
+                            {item.category}
+                          </Typography>
+                          <Typography fontSize={12.5} fontWeight={700}>
+                            {currency(item.total_amount)} ({item.percentage}%)
+                          </Typography>
+                        </Box>
+                        <LinearProgress
+                          variant="determinate"
+                          value={Math.min(Number(item.percentage || 0), 100)}
+                          sx={{
+                            height: 5,
+                            borderRadius: 3,
+                            bgcolor: "#f1f5f9",
+                            "& .MuiLinearProgress-bar": {
+                              bgcolor: COLORS[idx % COLORS.length],
+                              borderRadius: 3
+                            }
+                          }}
+                        />
+                      </Box>
+                    ))}
+                  </Stack>
+                </Box>
               )}
 
-              {classifiedTransactions.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Expense Classification
+              {/* Flagged Anomalies Only */}
+              {flaggedAnomalies.length > 0 && (
+                <Box mb={2.5}>
+                  <Divider sx={{ mb: 2 }} />
+                  <Typography
+                    fontSize={12}
+                    fontWeight={750}
+                    color="#b45309"
+                    letterSpacing={0.4}
+                    mb={1}
+                  >
+                    UNUSUAL TRANSACTIONS
                   </Typography>
-
-                  {classifiedTransactions.map((item, index) => (
-                    <Box
-                      key={`${item.description}-${index}`}
-                      display="flex"
-                      justifyContent="space-between"
-                      gap={2}
-                      py={1}
-                      borderBottom="1px solid #edf0f5"
-                    >
-                      <Box>
-                        <Typography fontSize={13} fontWeight={600}>
-                          {item.description}
-                        </Typography>
-                        <Typography fontSize={12} color="text.secondary">
-                          {item.category} · {item.transaction_type}
+                  <Stack spacing={1}>
+                    {flaggedAnomalies.map((item, idx) => (
+                      <Box
+                        key={`${item.description}-${idx}`}
+                        sx={{
+                          p: 1.3,
+                          borderRadius: 2,
+                          bgcolor: "#fffbeb",
+                          border: "1px solid #fde68a"
+                        }}
+                      >
+                        <Box display="flex" justifyContent="space-between">
+                          <Typography fontSize={13} fontWeight={700}>
+                            {item.description}
+                          </Typography>
+                          <Typography fontSize={13} fontWeight={700}>
+                            {currency(item.amount)}
+                          </Typography>
+                        </Box>
+                        <Typography fontSize={12} color="#78350f" sx={{ mt: 0.3 }}>
+                          {item.reason}
                         </Typography>
                       </Box>
-                      <Typography fontSize={13} fontWeight={700}>
-                        {currency(item.amount)}
-                      </Typography>
-                    </Box>
-                  ))}
-                </>
+                    ))}
+                  </Stack>
+                </Box>
               )}
 
-              {anomalies.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Anomaly Detection
+              {/* Practical Takeaways */}
+              {(generalRecommendations.length > 0 ||
+                result.overall_savings_summary) && (
+                <Box>
+                  <Divider sx={{ mb: 2 }} />
+                  <Typography
+                    fontSize={12}
+                    fontWeight={750}
+                    color="#334155"
+                    letterSpacing={0.4}
+                    mb={1}
+                  >
+                    KEY TAKEAWAYS
                   </Typography>
 
-                  {anomalies.map((item, index) => (
+                  {result.overall_savings_summary && (
                     <Box
-                      key={`${item.description}-${index}`}
                       sx={{
-                        p: 1.5,
-                        mb: 1,
-                        background: "#f8faff",
-                        borderRadius: 2
+                        p: 1.4,
+                        mb: 1.4,
+                        borderRadius: 2,
+                        bgcolor: "#f0fdfa",
+                        border: "1px solid #ccfbf1"
                       }}
                     >
-                      <Stack
-                        direction="row"
-                        justifyContent="space-between"
-                        gap={1}
+                      <Typography fontSize={12.5} color="#134e4a">
+                        {result.overall_savings_summary}
+                      </Typography>
+                    </Box>
+                  )}
+
+                  <Stack spacing={0.9}>
+                    {generalRecommendations.slice(0, 3).map((item, idx) => (
+                      <Typography
+                        key={idx}
+                        fontSize={12.5}
+                        color="#334155"
+                        lineHeight={1.5}
                       >
-                        <Typography fontSize={13} fontWeight={600}>
-                          {item.description}
-                        </Typography>
-                        <Chip
-                          size="small"
-                          label={(item.anomaly_status || "unknown").replaceAll("_", " ")}
-                          color={item.anomaly_status === "anomaly" ? "warning" : "default"}
-                        />
-                      </Stack>
-                      <Typography fontSize={12} color="text.secondary" sx={{ mt: 0.5 }}>
-                        {item.reason}
+                        {idx + 1}. {item}
                       </Typography>
-                    </Box>
-                  ))}
-                </>
-              )}
-
-              {budgetRecommendations.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Budget Recommendations
-                  </Typography>
-
-                  {budgetRecommendations.map((item, index) => (
-                    <Box key={`${item.category}-${index}`} sx={{ mb: 2 }}>
-                      <Typography fontWeight={600} fontSize={14}>
-                        {item.category}
-                      </Typography>
-                      <Typography fontSize={13} color="text.secondary">
-                        Current spending: {currency(item.current_spending)}
-                        {" · "}
-                        Suggested budget: {currency(item.recommended_budget)}
-                      </Typography>
-                      <Typography fontSize={12} color="text.secondary" sx={{ mt: 0.5 }}>
-                        {item.reason}
-                      </Typography>
-                    </Box>
-                  ))}
-                </>
-              )}
-
-              {generalRecommendations.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    General Recommendations
-                  </Typography>
-
-                  {generalRecommendations.map((item, index) => (
-                    <Typography
-                      key={index}
-                      fontSize={13}
-                      color="text.secondary"
-                      sx={{ mb: 1 }}
-                    >
-                      {index + 1}. {item}
-                    </Typography>
-                  ))}
-                </>
-              )}
-
-              {result.overall_savings_summary && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Overall Savings Summary
-                  </Typography>
-                  <Typography fontSize={13} color="text.secondary" lineHeight={1.8}>
-                    {result.overall_savings_summary}
-                  </Typography>
-                </>
-              )}
-
-              {informationGaps.length > 0 && (
-                <>
-                  <Divider sx={{ my: 2 }} />
-                  <Typography fontWeight={700} mb={1}>
-                    Information Gaps
-                  </Typography>
-                  {informationGaps.map((item, index) => (
-                    <Typography
-                      key={index}
-                      fontSize={13}
-                      color="text.secondary"
-                      sx={{ mb: 1 }}
-                    >
-                      • {item}
-                    </Typography>
-                  ))}
-                </>
-              )}
-
-              {selected.analysis_result?.message && (
-                <Alert severity="info" sx={{ mt: 2 }}>
-                  {selected.analysis_result.message}
-                </Alert>
+                    ))}
+                  </Stack>
+                </Box>
               )}
             </DialogContent>
 
-            <DialogActions sx={{ p: 2 }}>
+            <DialogActions sx={{ px: 2.5, py: 1.5 }}>
               <Button
                 onClick={() => setSelected(null)}
                 variant="contained"
-                sx={{ background: "#2457d6", borderRadius: 2 }}
+                size="small"
+                sx={{
+                  textTransform: "none",
+                  bgcolor: "#0d9488",
+                  borderRadius: 2,
+                  px: 2.5,
+                  "&:hover": { bgcolor: "#0f766e" }
+                }}
               >
-                Close Report
+                Close
               </Button>
             </DialogActions>
           </>

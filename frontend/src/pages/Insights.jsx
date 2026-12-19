@@ -1,29 +1,37 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
+  Collapse,
   Divider,
-  Grid,
   LinearProgress,
   Paper,
   Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
   Typography
 } from "@mui/material";
 import {
   AutoAwesome,
-  Analytics,
   TrendingUp,
+  TrendingDown,
   AccountBalanceWallet,
   WarningAmber,
   Refresh,
   Savings,
-  Psychology
+  Psychology,
+  ExpandMore,
+  ExpandLess,
+  CheckCircleOutlineOutlined,
+  History,
+  InfoOutlined
 } from "@mui/icons-material";
 import {
   ResponsiveContainer,
@@ -31,7 +39,6 @@ import {
   Pie,
   Cell,
   Tooltip,
-  Legend,
   BarChart,
   Bar,
   XAxis,
@@ -42,13 +49,13 @@ import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
 const COLORS = [
+  "#0d9488",
   "#2457d6",
-  "#16a085",
-  "#f39c12",
-  "#8e63ce",
-  "#e76f51",
-  "#3498db",
-  "#607d8b"
+  "#f59e0b",
+  "#7c3aed",
+  "#e11d48",
+  "#0284c7",
+  "#64748b"
 ];
 
 const PENDING_EXECUTION_KEY = "pending_expense_analysis_execution";
@@ -70,54 +77,16 @@ const formatDate = (value) => {
   });
 };
 
-function SummaryCard({ title, value, icon, color, background }) {
-  return (
-    <Card
-      elevation={0}
-      sx={{
-        height: "100%",
-        border: "1px solid #e7edf5",
-        borderRadius: 3
-      }}
-    >
-      <CardContent sx={{ p: 2.5 }}>
-        <Box display="flex" justifyContent="space-between">
-          <Typography color="text.secondary" fontSize={13}>
-            {title}
-          </Typography>
-
-          <Box
-            sx={{
-              width: 42,
-              height: 42,
-              borderRadius: 2,
-              background,
-              color,
-              display: "grid",
-              placeItems: "center"
-            }}
-          >
-            {icon}
-          </Box>
-        </Box>
-
-        <Typography
-          variant="h5"
-          fontWeight={700}
-          color="#172b4d"
-          sx={{ mt: 2, overflowWrap: "anywhere" }}
-        >
-          {value}
-        </Typography>
-      </CardContent>
-    </Card>
-  );
-}
+const getCurrentMonthKey = () => {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
 
 function Insights() {
   const navigate = useNavigate();
 
-  const [history, setHistory] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [budgets, setBudgets] = useState([]);
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
@@ -125,8 +94,13 @@ function Insights() {
   const [pendingExecutionId, setPendingExecutionId] = useState(
     () => sessionStorage.getItem(PENDING_EXECUTION_KEY) || ""
   );
-  const [error, setError] = useState("");
+  const [dataError, setDataError] = useState("");
+  const [analysisError, setAnalysisError] = useState("");
   const [success, setSuccess] = useState("");
+
+  const [showAllAnomalies, setShowAllAnomalies] = useState(false);
+  const [showClassification, setShowClassification] = useState(false);
+  const [showInfoGaps, setShowInfoGaps] = useState(false);
 
   const savePendingExecution = (executionId) => {
     sessionStorage.setItem(PENDING_EXECUTION_KEY, executionId);
@@ -138,40 +112,77 @@ function Insights() {
     setPendingExecutionId("");
   };
 
-  const fetchLatestAnalysis = async () => {
-    try {
-      setLoading(true);
-      setError("");
+  const fetchDashboardData = useCallback(async () => {
+    setLoading(true);
+    setDataError("");
+    setAnalysisError("");
 
-      const response = await api.get("/api/analysis-history");
+    const [txResult, budgetResult, historyResult] =
+      await Promise.allSettled([
+        api.get("/api/transactions"),
+        api.get("/api/budgets"),
+        api.get("/api/analysis-history")
+      ]);
 
-      const records = Array.isArray(response.data)
-        ? response.data
-        : [];
+    const errors = [];
 
-      setHistory(records);
-      setReport(records.length > 0 ? records[0] : null);
-
-      return records;
-    } catch (err) {
-      setError(
-        err.response?.data?.detail ||
-        "Unable to load your saved AI analysis."
+    if (txResult.status === "fulfilled") {
+      const data = txResult.value.data;
+      setTransactions(Array.isArray(data) ? data : data.transactions || []);
+    } else {
+      errors.push(
+        txResult.reason?.response?.data?.detail ||
+          "Unable to load transactions."
       );
-
-      return [];
-    } finally {
-      setLoading(false);
     }
-  };
+
+    if (budgetResult.status === "fulfilled") {
+      setBudgets(
+        Array.isArray(budgetResult.value.data) ? budgetResult.value.data : []
+      );
+    } else {
+      errors.push(
+        budgetResult.reason?.response?.data?.detail || "Unable to load budgets."
+      );
+    }
+
+    if (errors.length > 0) {
+      setDataError(errors.join(" "));
+    }
+
+    if (historyResult.status === "fulfilled") {
+      const records = Array.isArray(historyResult.value.data)
+        ? historyResult.value.data
+        : [];
+      setReport(records.length > 0 ? records[0] : null);
+    } else {
+      setAnalysisError(
+        historyResult.reason?.response?.data?.detail ||
+          "Unable to load your saved AI analysis."
+      );
+    }
+
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    fetchLatestAnalysis();
-  }, []);
+    let active = true;
+
+    const load = async () => {
+      if (active) {
+        await fetchDashboardData();
+      }
+    };
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [fetchDashboardData]);
 
   const runAnalysis = async () => {
     if (pendingExecutionId) {
-      setError(
+      setAnalysisError(
         "An earlier analysis is still pending. Recover it before starting another analysis."
       );
       return;
@@ -179,7 +190,7 @@ function Insights() {
 
     try {
       setRunning(true);
-      setError("");
+      setAnalysisError("");
       setSuccess("");
 
       const response = await api.post("/api/analysis/run");
@@ -192,33 +203,23 @@ function Insights() {
       });
 
       clearPendingExecution();
-
-      setSuccess("AI expense analysis completed and saved successfully.");
-
-      await fetchLatestAnalysis();
-
+      setSuccess("AI expense analysis completed and saved.");
+      await fetchDashboardData();
     } catch (err) {
       const detail = err.response?.data?.detail;
 
-      if (
-        err.response?.status === 504 &&
-        detail?.execution_id
-      ) {
+      if (err.response?.status === 504 && detail?.execution_id) {
         savePendingExecution(detail.execution_id);
-
-        setError(
-          "Your analysis is still processing. Your execution ID has been saved. Use Recover Analysis to retrieve the result without starting another workflow."
+        setAnalysisError(
+          "Your analysis is still processing. Your execution ID has been saved. Use Recover Analysis to retrieve the result."
         );
-
       } else if (typeof detail === "string") {
-        setError(detail);
-
+        setAnalysisError(detail);
       } else {
-        setError(
+        setAnalysisError(
           "Unable to complete the AI analysis. Check the backend logs for details."
         );
       }
-
     } finally {
       setRunning(false);
     }
@@ -229,7 +230,7 @@ function Insights() {
 
     try {
       setRecovering(true);
-      setError("");
+      setAnalysisError("");
       setSuccess("");
 
       const response = await api.post(
@@ -239,157 +240,272 @@ function Insights() {
       );
 
       clearPendingExecution();
-
       setSuccess(
-        response.data?.message ||
-        "Your completed AI analysis has been saved successfully."
+        response.data?.message || "Completed AI analysis saved successfully."
       );
-
-      await fetchLatestAnalysis();
-
+      await fetchDashboardData();
     } catch (err) {
       const detail = err.response?.data?.detail;
 
       if (err.response?.status === 409) {
-        // The execution was already saved.
         clearPendingExecution();
-
         setSuccess(
           "This analysis was already saved. Your latest report has been refreshed."
         );
-
-        await fetchLatestAnalysis();
-
+        await fetchDashboardData();
       } else if (err.response?.status === 400) {
-        setError(
+        setAnalysisError(
           typeof detail === "string"
             ? detail
             : "The analysis is not completed yet. Please try recovery again later."
         );
-
       } else if (err.response?.status === 403) {
-        setError(
-          "This execution could not be verified for your account. Please contact support."
+        setAnalysisError(
+          "This execution could not be verified for your account."
         );
-
       } else {
-        setError(
+        setAnalysisError(
           typeof detail === "string"
             ? detail
-            : "Unable to recover the analysis right now. Your execution ID has been retained. Please try again."
+            : "Unable to recover the analysis right now. Please try again."
         );
       }
-
     } finally {
       setRecovering(false);
     }
   };
 
-  const analysis = report?.analysis_result || {};
-  const analytics = analysis.analytics || analysis;
+  // Live financial metrics (income, expenses, balance, budget set)
+  const currentMonth = useMemo(() => getCurrentMonthKey(), []);
 
-  const classification = analysis.classification || {};
+  const summary = useMemo(() => {
+    const income = transactions
+      .filter((t) => t.transaction_type === "income")
+      .reduce((sum, t) => sum + Number(t.amount), 0);
 
-  const classifiedTransactions = Array.isArray(classification.transactions)
-    ? classification.transactions
-    : [];
+    const expensesList = transactions.filter(
+      (t) => t.transaction_type === "expense"
+    );
 
-  const categoryData = Array.isArray(analytics.category_breakdown)
-    ? analytics.category_breakdown
-    : [];
+    const expenses = expensesList.reduce(
+      (sum, t) => sum + Number(t.amount),
+      0
+    );
 
-  const anomalies = Array.isArray(
-    analysis.anomalies || analytics.anomalies
-  )
-    ? analysis.anomalies || analytics.anomalies
-    : [];
+    const refunds = transactions
+      .filter((t) => t.transaction_type === "refund")
+      .reduce((sum, t) => sum + Number(t.amount), 0);
 
-  const budgetRecommendations = Array.isArray(
-    analysis.budget_recommendations
-  )
-    ? analysis.budget_recommendations
-    : [];
+    const currentMonthSpent = expensesList
+      .filter((t) => t.transaction_date?.startsWith(currentMonth))
+      .reduce((sum, t) => sum + Number(t.amount), 0);
 
-  const generalRecommendations = Array.isArray(
-    analysis.general_recommendations
-  )
-    ? analysis.general_recommendations
-    : [];
+    const totalBudget = budgets.reduce(
+      (sum, b) => sum + Number(b.monthly_budget || 0),
+      0
+    );
 
-  const informationGaps = Array.isArray(analysis.information_gaps)
-    ? analysis.information_gaps
-    : [];
+    const budgetUsedPct =
+      totalBudget > 0 ? Math.min((currentMonthSpent / totalBudget) * 100, 100) : 0;
 
-  const expenseCount = Number(analytics.expense_count || 0);
+    return {
+      income,
+      expenses,
+      expenseCount: expensesList.length,
+      averageExpense:
+        expensesList.length > 0 ? expenses / expensesList.length : 0,
+      balance: income + refunds - expenses,
+      totalBudget,
+      currentMonthSpent,
+      budgetRemaining: totalBudget - currentMonthSpent,
+      budgetUsedPct,
+      overBudget: totalBudget > 0 && currentMonthSpent > totalBudget
+    };
+  }, [transactions, budgets, currentMonth]);
 
-  const totalExpenses = Number(
-    analytics.total_expenses ?? report?.total_expenses ?? 0
-  );
+  // Saved AI analysis data (single source of truth for charts & insights)
+  const {
+    analytics,
+    chartData,
+    highestCategory,
+    anomalies,
+    flaggedAnomalies,
+    classifiedTransactions,
+    informationGaps,
+    dailySpending
+  } = useMemo(() => {
+    const rawAnalysis = report?.analysis_result || {};
+    const rawAnalytics = rawAnalysis.analytics || rawAnalysis;
+    const rawClassification = rawAnalysis.classification || {};
 
-  const averageExpense = Number(analytics.average_expense || 0);
-  const remainingIncome = Number(analytics.remaining_income || 0);
+    const aiCategories = Array.isArray(rawAnalytics.category_breakdown)
+      ? rawAnalytics.category_breakdown
+      : [];
 
-  const highestCategory =
-    analytics.highest_spending_category || "Not available";
+    let resolvedChart = [];
+    if (aiCategories.length > 0) {
+      resolvedChart = aiCategories
+        .map((item) => ({
+          category: item.category,
+          amount: Number(item.total_amount || 0),
+          percentage: Number(item.percentage || 0)
+        }))
+        .sort((a, b) => b.amount - a.amount);
+    } else {
+      const totals = {};
+      let grandTotal = 0;
+      transactions
+        .filter((t) => t.transaction_type === "expense")
+        .forEach((t) => {
+          const cat = t.category || "Other";
+          const amt = Number(t.amount || 0);
+          totals[cat] = (totals[cat] || 0) + amt;
+          grandTotal += amt;
+        });
+      resolvedChart = Object.entries(totals)
+        .map(([category, amount]) => ({
+          category,
+          amount,
+          percentage:
+            grandTotal > 0 ? Number(((amount / grandTotal) * 100).toFixed(1)) : 0
+        }))
+        .sort((a, b) => b.amount - a.amount);
+    }
 
-  const chartData = useMemo(
-    () =>
-      categoryData.map((item) => ({
-        category: item.category,
-        amount: Number(item.total_amount || 0),
-        percentage: Number(item.percentage || 0)
-      })),
-    [categoryData]
-  );
+    const rawAnomalies = Array.isArray(
+      rawAnalysis.anomalies || rawAnalytics.anomalies
+    )
+      ? rawAnalysis.anomalies || rawAnalytics.anomalies
+      : [];
 
-  const anomalyCount = anomalies.filter(
-    (item) => item.anomaly_status === "anomaly"
-  ).length;
+    // Fall back to live daily spending if AI report has none
+    let resolvedDaily = Array.isArray(rawAnalytics.daily_spending)
+      ? rawAnalytics.daily_spending
+      : [];
+    if (resolvedDaily.length === 0) {
+      const byDate = {};
+      transactions
+        .filter((t) => t.transaction_type === "expense")
+        .forEach((t) => {
+          byDate[t.transaction_date] =
+            (byDate[t.transaction_date] || 0) + Number(t.amount || 0);
+        });
+      resolvedDaily = Object.entries(byDate)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([date, total_amount]) => ({ date, total_amount }));
+    }
+
+    return {
+      analytics: rawAnalytics,
+      chartData: resolvedChart,
+      highestCategory:
+        rawAnalytics.highest_spending_category ||
+        resolvedChart[0]?.category ||
+        "—",
+      anomalies: rawAnomalies,
+      flaggedAnomalies: rawAnomalies.filter(
+        (item) => item.anomaly_status === "anomaly"
+      ),
+      generalRecommendations: Array.isArray(rawAnalysis.general_recommendations)
+        ? rawAnalysis.general_recommendations
+        : [],
+      classifiedTransactions: Array.isArray(rawClassification.transactions)
+        ? rawClassification.transactions
+        : [],
+      informationGaps: Array.isArray(rawAnalysis.information_gaps)
+        ? rawAnalysis.information_gaps
+        : [],
+      dailySpending: resolvedDaily
+    };
+  }, [report, transactions]);
+
+  const visibleAnomalies = showAllAnomalies ? anomalies : flaggedAnomalies;
 
   if (loading) {
     return (
-      <Box sx={{ minHeight: 350, display: "grid", placeItems: "center" }}>
-        <CircularProgress />
+      <Box sx={{ minHeight: 360, display: "grid", placeItems: "center" }}>
+        <CircularProgress sx={{ color: "#0d9488" }} />
       </Box>
     );
   }
 
   return (
-    <Box>
+    <Box sx={{ width: "100%" }}>
+      {/* Top Action Header */}
       <Box
-        display="flex"
-        justifyContent="space-between"
-        alignItems={{ xs: "flex-start", sm: "center" }}
-        flexWrap="wrap"
-        gap={2}
-        mb={3}
+        sx={{
+          display: "flex",
+          justifyContent: "space-between",
+          alignItems: { xs: "flex-start", md: "center" },
+          flexWrap: "wrap",
+          gap: 2,
+          mb: 2.5
+        }}
       >
         <Box>
-          <Typography variant="h4" fontWeight={700} color="#172b4d">
-            AI Insights
-          </Typography>
-
-          <Typography color="text.secondary" sx={{ mt: 0.7 }}>
-            Understand your spending with AI-powered financial analysis.
+          <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap">
+            <Typography
+              variant="h4"
+              fontWeight={780}
+              color="#102a43"
+              letterSpacing={-0.7}
+            >
+              Dashboard
+            </Typography>
+            {report && (
+              <Chip
+                size="small"
+                color="success"
+                variant="outlined"
+                label={`AI Report · ${formatDate(report.created_at)}`}
+                sx={{ fontWeight: 600, fontSize: 11.5 }}
+              />
+            )}
+          </Stack>
+          <Typography color="#64748b" fontSize={13.5} sx={{ mt: 0.4 }}>
+            Financial overview, budgets, and AI-powered spending analysis.
           </Typography>
         </Box>
 
         <Stack direction="row" spacing={1} flexWrap="wrap">
+          {report && (
+            <Button
+              variant="text"
+              size="small"
+              startIcon={<History />}
+              onClick={() => navigate("/history")}
+              sx={{
+                textTransform: "none",
+                color: "#475569",
+                fontWeight: 600,
+                borderRadius: 2
+              }}
+            >
+              History
+            </Button>
+          )}
           <Button
             variant="outlined"
+            size="small"
             startIcon={<Refresh />}
-            onClick={fetchLatestAnalysis}
+            onClick={fetchDashboardData}
             disabled={running || recovering}
-            sx={{ borderRadius: 2 }}
+            sx={{
+              textTransform: "none",
+              borderRadius: 2,
+              borderColor: "#cbd5e1",
+              color: "#334155",
+              fontWeight: 600
+            }}
           >
             Refresh
           </Button>
-
           <Button
             variant="contained"
+            size="small"
             startIcon={
               running ? (
-                <CircularProgress size={17} color="inherit" />
+                <CircularProgress size={16} color="inherit" />
               ) : (
                 <AutoAwesome />
               )
@@ -397,10 +513,14 @@ function Insights() {
             onClick={runAnalysis}
             disabled={running || recovering || Boolean(pendingExecutionId)}
             sx={{
-              background: "#2457d6",
+              textTransform: "none",
+              background: "#0d9488",
               borderRadius: 2,
-              px: 2.5,
-              "&:hover": { background: "#1946b5" }
+              px: 2.2,
+              py: 0.9,
+              fontWeight: 650,
+              boxShadow: "0 4px 12px rgba(13,148,136,0.22)",
+              "&:hover": { background: "#0f766e" }
             }}
           >
             {running ? "Analyzing..." : "Run AI Analysis"}
@@ -408,15 +528,16 @@ function Insights() {
         </Stack>
       </Box>
 
+      {/* Banners */}
       {pendingExecutionId && (
         <Paper
           elevation={0}
           sx={{
-            p: 2.5,
-            mb: 3,
+            p: 2,
+            mb: 2.5,
             border: "1px solid #f0dfbd",
             background: "#fffaf0",
-            borderRadius: 3
+            borderRadius: 2.5
           }}
         >
           <Stack
@@ -426,31 +547,21 @@ function Insights() {
             gap={2}
           >
             <Box>
-              <Typography fontWeight={700} color="#8a5a13">
+              <Typography fontWeight={700} fontSize={14} color="#8a5a13">
                 Previous analysis is awaiting recovery
               </Typography>
-
-              <Typography color="text.secondary" fontSize={13} sx={{ mt: 0.5 }}>
-                Your execution ID has been retained. Recover the completed
-                result instead of starting another Lyzr workflow.
-              </Typography>
-
-              <Typography
-                fontSize={12}
-                color="text.secondary"
-                sx={{ mt: 1, overflowWrap: "anywhere" }}
-              >
+              <Typography color="text.secondary" fontSize={12.5} sx={{ mt: 0.3 }}>
                 Execution ID: {pendingExecutionId}
               </Typography>
             </Box>
-
             <Button
               variant="contained"
+              size="small"
               onClick={recoverAnalysis}
               disabled={recovering || running}
               startIcon={
                 recovering ? (
-                  <CircularProgress size={17} color="inherit" />
+                  <CircularProgress size={15} color="inherit" />
                 ) : (
                   <Refresh />
                 )
@@ -458,7 +569,7 @@ function Insights() {
               sx={{
                 background: "#b7791f",
                 borderRadius: 2,
-                whiteSpace: "nowrap",
+                textTransform: "none",
                 "&:hover": { background: "#966016" }
               }}
             >
@@ -468,696 +579,924 @@ function Insights() {
         </Paper>
       )}
 
-      {running && (
+      {(running || recovering) && (
         <Paper
           elevation={0}
           sx={{
-            p: 2.5,
-            mb: 3,
-            border: "1px solid #dce6fa",
-            borderRadius: 3
+            p: 2,
+            mb: 2.5,
+            border: "1px solid #ccfbf1",
+            background: "#f0fdfa",
+            borderRadius: 2.5
           }}
         >
           <Stack direction="row" spacing={1.5} alignItems="center">
-            <CircularProgress size={23} />
-            <Box>
-              <Typography fontWeight={700} color="#172b4d">
-                Your financial data is being analyzed
-              </Typography>
-
-              <Typography color="text.secondary" fontSize={13}>
-                Lyzr AI is processing your transactions and generating insights.
-                Please don't start another analysis.
-              </Typography>
-            </Box>
+            <CircularProgress size={20} sx={{ color: "#0d9488" }} />
+            <Typography fontWeight={600} fontSize={13.5} color="#115e59">
+              {running
+                ? "Lyzr AI is analyzing your finances. Please wait..."
+                : "Recovering your completed AI analysis..."}
+            </Typography>
           </Stack>
-
-          <LinearProgress sx={{ mt: 2, borderRadius: 2 }} />
+          <LinearProgress
+            sx={{
+              mt: 1.5,
+              borderRadius: 2,
+              bgcolor: "#ccfbf1",
+              "& .MuiLinearProgress-bar": { bgcolor: "#0d9488" }
+            }}
+          />
         </Paper>
       )}
 
-      {recovering && (
-        <Paper
-          elevation={0}
-          sx={{
-            p: 2.5,
-            mb: 3,
-            border: "1px solid #dce6fa",
-            borderRadius: 3
-          }}
-        >
-          <Stack direction="row" spacing={1.5} alignItems="center">
-            <CircularProgress size={23} />
-
-            <Box>
-              <Typography fontWeight={700} color="#172b4d">
-                Recovering your analysis
-              </Typography>
-
-              <Typography color="text.secondary" fontSize={13}>
-                Checking the existing Lyzr execution and saving its completed
-                result.
-              </Typography>
-            </Box>
-          </Stack>
-        </Paper>
-      )}
-
-      {error && (
-        <Alert severity="error" sx={{ mb: 3 }}>
-          {error}
+      {dataError && (
+        <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+          {dataError}
         </Alert>
       )}
-
+      {analysisError && (
+        <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
+          {analysisError}
+        </Alert>
+      )}
       {success && (
-        <Alert severity="success" sx={{ mb: 3 }}>
+        <Alert
+          severity="success"
+          onClose={() => setSuccess("")}
+          sx={{ mb: 2, borderRadius: 2 }}
+        >
           {success}
         </Alert>
       )}
 
-      {!report ? (
+      {/* ROW 1: Highlighted Executive KPI Strip */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: {
+            xs: "1fr",
+            sm: "repeat(2, 1fr)",
+            lg: "repeat(4, 1fr)"
+          },
+          gap: 2
+        }}
+      >
+        {/* Hero Card: Available Balance */}
         <Paper
           elevation={0}
           sx={{
-            p: { xs: 3, sm: 6 },
-            textAlign: "center",
-            border: "1px solid #e7edf5",
-            borderRadius: 3
+            p: 2.6,
+            borderRadius: 3,
+            color: "#fff",
+            background:
+              "linear-gradient(135deg, #101f35 0%, #0f4c5c 60%, #0d9488 100%)",
+            boxShadow: "0 10px 26px rgba(16, 31, 53, 0.16)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            minHeight: 148
           }}
         >
           <Box
-            sx={{
-              width: 72,
-              height: 72,
-              borderRadius: "50%",
-              background: "#edf2ff",
-              color: "#2457d6",
-              display: "grid",
-              placeItems: "center",
-              mx: "auto",
-              mb: 2
-            }}
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
           >
-            <Psychology sx={{ fontSize: 36 }} />
+            <Typography
+              fontSize={12.5}
+              fontWeight={650}
+              letterSpacing={0.5}
+              sx={{ color: "#99f6e4", textTransform: "uppercase" }}
+            >
+              Available Balance
+            </Typography>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: 2,
+                bgcolor: "rgba(255,255,255,0.14)",
+                display: "grid",
+                placeItems: "center"
+              }}
+            >
+              <AccountBalanceWallet sx={{ fontSize: 20, color: "#fff" }} />
+            </Box>
           </Box>
 
-          <Typography variant="h5" fontWeight={700} color="#172b4d">
-            Your AI insights are waiting
-          </Typography>
+          <Box sx={{ mt: 1.5 }}>
+            <Typography
+              fontSize={{ xs: 26, xl: 29 }}
+              fontWeight={800}
+              letterSpacing={-0.6}
+              sx={{ overflowWrap: "anywhere" }}
+            >
+              {currency(summary.balance)}
+            </Typography>
+            <Typography fontSize={12} sx={{ color: "#cbd5e1", mt: 0.4 }}>
+              Net balance after expenses
+            </Typography>
+          </Box>
+        </Paper>
 
-          <Typography
-            color="text.secondary"
-            sx={{ maxWidth: 480, mx: "auto", mt: 1, mb: 3 }}
+        {/* Highlighted Card: Total Income */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2.6,
+            borderRadius: 3,
+            border: "1px solid #bbf7d0",
+            borderLeft: "4px solid #16a34a",
+            background: "linear-gradient(180deg, #f0fdf4 0%, #ffffff 100%)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            minHeight: 148
+          }}
+        >
+          <Box
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
           >
-            Run your first AI analysis to understand your spending habits,
-            identify unusual expenses and receive budget recommendations.
-          </Typography>
+            <Typography
+              fontSize={12.5}
+              fontWeight={700}
+              letterSpacing={0.4}
+              sx={{ color: "#15803d", textTransform: "uppercase" }}
+            >
+              Total Income
+            </Typography>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: 2,
+                bgcolor: "#dcfce7",
+                color: "#15803d",
+                display: "grid",
+                placeItems: "center"
+              }}
+            >
+              <TrendingUp sx={{ fontSize: 20 }} />
+            </Box>
+          </Box>
 
+          <Box sx={{ mt: 1.5 }}>
+            <Typography
+              fontSize={{ xs: 24, xl: 27 }}
+              fontWeight={800}
+              color="#14532d"
+              letterSpacing={-0.5}
+              sx={{ overflowWrap: "anywhere" }}
+            >
+              {currency(summary.income)}
+            </Typography>
+            <Typography fontSize={12} color="#64748b" sx={{ mt: 0.4 }}>
+              {summary.income > 0
+                ? `${Math.max(
+                    0,
+                    Math.round((summary.balance / summary.income) * 100)
+                  )}% retained`
+                : "No income recorded yet"}
+            </Typography>
+          </Box>
+        </Paper>
+
+        {/* Highlighted Card: Monthly Budget Set */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2.6,
+            borderRadius: 3,
+            border: "1px solid #bfdbfe",
+            borderLeft: "4px solid #2457d6",
+            background: "linear-gradient(180deg, #eff6ff 0%, #ffffff 100%)",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            minHeight: 148
+          }}
+        >
+          <Box
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+          >
+            <Typography
+              fontSize={12.5}
+              fontWeight={700}
+              letterSpacing={0.4}
+              sx={{ color: "#1d4ed8", textTransform: "uppercase" }}
+            >
+              Monthly Budget
+            </Typography>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: 2,
+                bgcolor: "#dbeafe",
+                color: "#1d4ed8",
+                display: "grid",
+                placeItems: "center"
+              }}
+            >
+              <Savings sx={{ fontSize: 20 }} />
+            </Box>
+          </Box>
+
+          <Box sx={{ mt: 1.5 }}>
+            <Typography
+              fontSize={{ xs: 24, xl: 27 }}
+              fontWeight={800}
+              color="#1e3a8a"
+              letterSpacing={-0.5}
+              sx={{ overflowWrap: "anywhere" }}
+            >
+              {summary.totalBudget > 0
+                ? currency(summary.totalBudget)
+                : "Not set"}
+            </Typography>
+            {summary.totalBudget > 0 ? (
+              <Box sx={{ mt: 0.8 }}>
+                <LinearProgress
+                  variant="determinate"
+                  value={summary.budgetUsedPct}
+                  color={summary.overBudget ? "error" : "primary"}
+                  sx={{ height: 6, borderRadius: 4, bgcolor: "#dbeafe" }}
+                />
+                <Typography fontSize={11.5} color="#475569" sx={{ mt: 0.5 }}>
+                  {summary.overBudget
+                    ? `${currency(Math.abs(summary.budgetRemaining))} over budget`
+                    : `${currency(summary.budgetRemaining)} left · ${summary.budgetUsedPct.toFixed(0)}% used`}
+                </Typography>
+              </Box>
+            ) : (
+              <Button
+                size="small"
+                onClick={() => navigate("/budgets")}
+                sx={{ p: 0, mt: 0.4, textTransform: "none", fontSize: 12 }}
+              >
+                Set monthly budgets →
+              </Button>
+            )}
+          </Box>
+        </Paper>
+
+        {/* Total Expenses Card */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2.6,
+            borderRadius: 3,
+            border: "1px solid #e2e8f0",
+            borderLeft: "4px solid #e11d48",
+            background: "#fff",
+            display: "flex",
+            flexDirection: "column",
+            justifyContent: "space-between",
+            minHeight: 148
+          }}
+        >
+          <Box
+            display="flex"
+            justifyContent="space-between"
+            alignItems="center"
+          >
+            <Typography
+              fontSize={12.5}
+              fontWeight={700}
+              letterSpacing={0.4}
+              sx={{ color: "#be123c", textTransform: "uppercase" }}
+            >
+              Total Expenses
+            </Typography>
+            <Box
+              sx={{
+                width: 38,
+                height: 38,
+                borderRadius: 2,
+                bgcolor: "#ffe4e6",
+                color: "#be123c",
+                display: "grid",
+                placeItems: "center"
+              }}
+            >
+              <TrendingDown sx={{ fontSize: 20 }} />
+            </Box>
+          </Box>
+
+          <Box sx={{ mt: 1.5 }}>
+            <Typography
+              fontSize={{ xs: 24, xl: 27 }}
+              fontWeight={800}
+              color="#1e293b"
+              letterSpacing={-0.5}
+              sx={{ overflowWrap: "anywhere" }}
+            >
+              {currency(summary.expenses)}
+            </Typography>
+            <Typography fontSize={12} color="#64748b" sx={{ mt: 0.4 }}>
+              Avg {currency(summary.averageExpense)} across{" "}
+              {summary.expenseCount} expenses
+            </Typography>
+          </Box>
+        </Paper>
+      </Box>
+
+      {/* ROW 2: Single Category Chart + Daily Spending (side-by-side full width) */}
+      <Box
+        sx={{
+          display: "grid",
+          gridTemplateColumns: { xs: "1fr", lg: "1fr 1fr" },
+          gap: 2,
+          mt: 2
+        }}
+      >
+        {/* Spending by Category */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2.8,
+            border: "1px solid #e2e8f0",
+            borderRadius: 3,
+            minWidth: 0
+          }}
+        >
+          <Box
+            display="flex"
+            justifyContent="space-between"
+            alignItems="flex-start"
+            gap={1.5}
+            mb={2}
+          >
+            <Box>
+              <Typography fontWeight={750} fontSize={16} color="#102a43">
+                Spending by Category
+              </Typography>
+              <Typography fontSize={12.5} color="#64748b" sx={{ mt: 0.3 }}>
+                {chartData.length} categories · Highest:{" "}
+                <strong>{highestCategory}</strong>
+              </Typography>
+            </Box>
+          </Box>
+
+          {chartData.length === 0 ? (
+            <Box sx={{ py: 8, textAlign: "center" }}>
+              <Typography color="text.secondary" fontSize={13.5}>
+                No expense categories recorded yet.
+              </Typography>
+            </Box>
+          ) : (
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: { xs: "1fr", sm: "220px 1fr" },
+                gap: 2,
+                alignItems: "center"
+              }}
+            >
+              <Box sx={{ height: 220, width: "100%" }}>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={chartData}
+                      dataKey="amount"
+                      nameKey="category"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={58}
+                      outerRadius={92}
+                      paddingAngle={2}
+                    >
+                      {chartData.map((item, index) => (
+                        <Cell
+                          key={item.category}
+                          fill={COLORS[index % COLORS.length]}
+                        />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      formatter={(value, name, props) => [
+                        `${currency(value)} (${props.payload.percentage}%)`,
+                        name
+                      ]}
+                      contentStyle={{
+                        borderRadius: 10,
+                        border: "1px solid #e2e8f0"
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </Box>
+
+              <Stack spacing={1.2}>
+                {chartData.map((item, index) => (
+                  <Box key={item.category}>
+                    <Box
+                      display="flex"
+                      justifyContent="space-between"
+                      alignItems="center"
+                      gap={1}
+                      mb={0.4}
+                    >
+                      <Stack direction="row" spacing={1} alignItems="center" minWidth={0}>
+                        <Box
+                          sx={{
+                            width: 10,
+                            height: 10,
+                            borderRadius: "50%",
+                            bgcolor: COLORS[index % COLORS.length],
+                            flexShrink: 0
+                          }}
+                        />
+                        <Typography fontSize={12.5} fontWeight={600} color="#334155" noWrap>
+                          {item.category}
+                        </Typography>
+                      </Stack>
+                      <Typography fontSize={12.5} fontWeight={700} color="#0f172a" flexShrink={0}>
+                        {currency(item.amount)}{" "}
+                        <Typography component="span" fontSize={11.5} color="#64748b" fontWeight={500}>
+                          ({item.percentage}%)
+                        </Typography>
+                      </Typography>
+                    </Box>
+                    <LinearProgress
+                      variant="determinate"
+                      value={Math.min(item.percentage, 100)}
+                      sx={{
+                        height: 5,
+                        borderRadius: 3,
+                        bgcolor: "#f1f5f9",
+                        "& .MuiLinearProgress-bar": {
+                          bgcolor: COLORS[index % COLORS.length],
+                          borderRadius: 3
+                        }
+                      }}
+                    />
+                  </Box>
+                ))}
+              </Stack>
+            </Box>
+          )}
+        </Paper>
+
+        {/* Daily Spending */}
+        <Paper
+          elevation={0}
+          sx={{
+            p: 2.8,
+            border: "1px solid #e2e8f0",
+            borderRadius: 3,
+            minWidth: 0,
+            display: "flex",
+            flexDirection: "column"
+          }}
+        >
+          <Box mb={2}>
+            <Typography fontWeight={750} fontSize={16} color="#102a43">
+              Daily Spending
+            </Typography>
+            <Typography fontSize={12.5} color="#64748b" sx={{ mt: 0.3 }}>
+              Expense totals plotted by date.
+            </Typography>
+          </Box>
+
+          {dailySpending.length === 0 ? (
+            <Box sx={{ py: 8, textAlign: "center" }}>
+              <Typography color="text.secondary" fontSize={13.5}>
+                No daily spending records yet.
+              </Typography>
+            </Box>
+          ) : (
+            <Box sx={{ flex: 1, minHeight: 220, width: "100%" }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={dailySpending}
+                  margin={{ top: 6, right: 8, left: 0, bottom: 10 }}
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#edf2f7"
+                  />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis
+                    tickFormatter={(v) => `₹${v}`}
+                    tick={{ fontSize: 11, fill: "#64748b" }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <Tooltip
+                    formatter={(value) => currency(Number(value))}
+                    contentStyle={{
+                      borderRadius: 10,
+                      border: "1px solid #e2e8f0"
+                    }}
+                  />
+                  <Bar
+                    dataKey="total_amount"
+                    name="Expenses"
+                    fill="#2457d6"
+                    radius={[6, 6, 0, 0]}
+                    maxBarSize={44}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </Box>
+          )}
+
+          {analytics.trend_summary && (
+            <Typography
+              fontSize={12}
+              color="#64748b"
+              sx={{ mt: 1.5, pt: 1.5, borderTop: "1px solid #f1f5f9" }}
+            >
+              {analytics.trend_summary}
+            </Typography>
+          )}
+        </Paper>
+      </Box>
+
+      {/* No AI Report Yet Prompt */}
+      {!report && (
+        <Paper
+          elevation={0}
+          sx={{
+            p: 3.5,
+            mt: 2,
+            border: "1px dashed #cbd5e1",
+            borderRadius: 3,
+            background: "#f8fafc",
+            display: "flex",
+            flexDirection: { xs: "column", sm: "row" },
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 2
+          }}
+        >
+          <Stack direction="row" spacing={2} alignItems="center">
+            <Box
+              sx={{
+                width: 48,
+                height: 48,
+                borderRadius: 2.5,
+                bgcolor: "#ccfbf1",
+                color: "#0f766e",
+                display: "grid",
+                placeItems: "center",
+                flexShrink: 0
+              }}
+            >
+              <Psychology sx={{ fontSize: 28 }} />
+            </Box>
+            <Box>
+              <Typography fontWeight={700} color="#102a43">
+                Unlock AI Budget & Anomaly Insights
+              </Typography>
+              <Typography fontSize={13} color="#64748b">
+                Run an AI analysis to get personalized budget recommendations,
+                savings opportunities, and anomaly checks.
+              </Typography>
+            </Box>
+          </Stack>
           <Button
             variant="contained"
             startIcon={<AutoAwesome />}
             onClick={runAnalysis}
             disabled={running || recovering || Boolean(pendingExecutionId)}
-            sx={{ background: "#2457d6", borderRadius: 2 }}
+            sx={{
+              textTransform: "none",
+              background: "#0d9488",
+              borderRadius: 2,
+              whiteSpace: "nowrap",
+              "&:hover": { background: "#0f766e" }
+            }}
           >
-            Generate My First Analysis
+            Run First Analysis
           </Button>
         </Paper>
-      ) : (
-        <>
+      )}
+
+      {/* ROW 3: Anomaly Check + Wealth Planner */}
+      {report && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1.15fr 0.85fr' }, gap: 2, mt: 2 }}>
+          {/* Compact Anomaly Detection */}
           <Paper
             elevation={0}
             sx={{
-              p: 2.5,
-              mb: 3,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
+              p: 2.8,
+              border: "1px solid #e2e8f0",
+              borderRadius: 3,
+              minWidth: 0,
+              display: "flex",
+              flexDirection: "column"
             }}
           >
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
+            <Box
+              display="flex"
               justifyContent="space-between"
+              alignItems="center"
               gap={1}
+              mb={1.5}
             >
-              <Box>
-                <Typography fontWeight={700} color="#172b4d">
-                  Latest Analysis Report
-                </Typography>
-
-                <Typography fontSize={13} color="text.secondary">
-                  Generated on {formatDate(report.created_at)}
-                </Typography>
-              </Box>
-
-              <Stack direction="row" spacing={1} alignItems="center">
-                <Chip size="small" color="success" label="Saved" />
-
-                <Button
-                  size="small"
-                  onClick={() => navigate("/history")}
-                >
-                  View History
-                </Button>
-              </Stack>
-            </Stack>
-          </Paper>
-
-          <Grid container spacing={2.5}>
-            <Grid item xs={12} sm={6} xl={3}>
-              <SummaryCard
-                title="Total Expenses"
-                value={currency(totalExpenses)}
-                icon={<TrendingUp />}
-                color="#d45c5c"
-                background="#fff0ef"
+              <Typography fontWeight={750} fontSize={16} color="#102a43">
+                Anomaly Check
+              </Typography>
+              <Chip
+                size="small"
+                icon={
+                  flaggedAnomalies.length > 0 ? (
+                    <WarningAmber sx={{ fontSize: 15 }} />
+                  ) : (
+                    <CheckCircleOutlineOutlined sx={{ fontSize: 15 }} />
+                  )
+                }
+                color={flaggedAnomalies.length > 0 ? "warning" : "success"}
+                label={
+                  flaggedAnomalies.length > 0
+                    ? `${flaggedAnomalies.length} flagged`
+                    : "All clear"
+                }
+                sx={{ fontWeight: 650 }}
               />
-            </Grid>
+            </Box>
 
-            <Grid item xs={12} sm={6} xl={3}>
-              <SummaryCard
-                title="Average Expense"
-                value={currency(averageExpense)}
-                icon={<Analytics />}
-                color="#2457d6"
-                background="#edf2ff"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} xl={3}>
-              <SummaryCard
-                title="Remaining Income"
-                value={currency(remainingIncome)}
-                icon={<AccountBalanceWallet />}
-                color="#16865b"
-                background="#e6f6ee"
-              />
-            </Grid>
-
-            <Grid item xs={12} sm={6} xl={3}>
-              <SummaryCard
-                title="Unusual Transactions"
-                value={String(anomalyCount)}
-                icon={<WarningAmber />}
-                color="#d28a20"
-                background="#fff6e6"
-              />
-            </Grid>
-          </Grid>
-
-          <Grid container spacing={2.5} sx={{ mt: 0.5 }}>
-            <Grid item xs={12} lg={7}>
-              <Paper
-                elevation={0}
+            {flaggedAnomalies.length === 0 && !showAllAnomalies ? (
+              <Box
                 sx={{
-                  p: 3,
-                  border: "1px solid #e7edf5",
-                  borderRadius: 3,
-                  height: "100%"
+                  p: 2.5,
+                  borderRadius: 2,
+                  bgcolor: "#f8fafc",
+                  border: "1px solid #e2e8f0",
+                  textAlign: "center",
+                  my: "auto"
                 }}
               >
-                <Typography fontWeight={700} fontSize={17} color="#172b4d">
-                  Category-wise Spending
+                <Typography fontWeight={650} fontSize={14} color="#334155">
+                  No unusual spending flagged
                 </Typography>
-
-                <Typography color="text.secondary" fontSize={13} sx={{ mt: 0.5 }}>
-                  How your expenses are distributed across categories.
+                <Typography fontSize={12.5} color="#64748b" sx={{ mt: 0.6 }}>
+                  {anomalies.length} expense transactions were checked. More
+                  history per category improves detection accuracy.
                 </Typography>
-
-                {chartData.length === 0 ? (
-                  <Box sx={{ py: 7, textAlign: "center" }}>
-                    <Typography color="text.secondary">
-                      No category breakdown available in this report.
-                    </Typography>
-                  </Box>
-                ) : (
-                  <Box sx={{ height: 320, mt: 2 }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={chartData}
-                          dataKey="amount"
-                          nameKey="category"
-                          cx="50%"
-                          cy="48%"
-                          outerRadius={105}
-                          label={({ category, percentage }) =>
-                            `${category} (${percentage}%)`
-                          }
-                        >
-                          {chartData.map((item, index) => (
-                            <Cell
-                              key={item.category}
-                              fill={COLORS[index % COLORS.length]}
-                            />
-                          ))}
-                        </Pie>
-
-                        <Tooltip formatter={(value) => currency(value)} />
-                        <Legend />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </Box>
-                )}
-              </Paper>
-            </Grid>
-
-            <Grid item xs={12} lg={5}>
-              <Paper
-                elevation={0}
-                sx={{
-                  p: 3,
-                  border: "1px solid #e7edf5",
-                  borderRadius: 3,
-                  height: "100%"
-                }}
-              >
-                <Typography fontWeight={700} fontSize={17} color="#172b4d">
-                  Spending Overview
-                </Typography>
-
-                <Box sx={{ mt: 3 }}>
-                  <Typography color="text.secondary" fontSize={13}>
-                    Highest spending category
-                  </Typography>
-
-                  <Typography
-                    variant="h5"
-                    fontWeight={700}
-                    color="#2457d6"
-                    sx={{ mt: 0.5 }}
-                  >
-                    {highestCategory}
-                  </Typography>
-                </Box>
-
-                <Divider sx={{ my: 2.5 }} />
-
-                <Box display="flex" justifyContent="space-between" mb={1}>
-                  <Typography color="text.secondary" fontSize={13}>
-                    Expense transactions
-                  </Typography>
-                  <Typography fontWeight={700}>{expenseCount}</Typography>
-                </Box>
-
-                <Box display="flex" justifyContent="space-between" mb={1}>
-                  <Typography color="text.secondary" fontSize={13}>
-                    Categories analyzed
-                  </Typography>
-                  <Typography fontWeight={700}>{categoryData.length}</Typography>
-                </Box>
-
-                <Box display="flex" justifyContent="space-between">
-                  <Typography color="text.secondary" fontSize={13}>
-                    Unusual transactions
-                  </Typography>
-
-                  <Typography
-                    fontWeight={700}
-                    color={anomalyCount ? "error.main" : "success.main"}
-                  >
-                    {anomalyCount}
-                  </Typography>
-                </Box>
-
-                {analytics.trend_summary && (
-                  <>
-                    <Divider sx={{ my: 2.5 }} />
-
-                    <Typography fontWeight={600} fontSize={13}>
-                      Spending trend
-                    </Typography>
-
-                    <Typography color="text.secondary" fontSize={13} sx={{ mt: 1 }}>
-                      {analytics.trend_summary}
-                    </Typography>
-                  </>
-                )}
-              </Paper>
-            </Grid>
-          </Grid>
-
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              mt: 2.5,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
-            }}
-          >
-            <Typography fontWeight={700} fontSize={17} color="#172b4d">
-              Daily Spending
-            </Typography>
-
-            {Array.isArray(analytics.daily_spending) &&
-            analytics.daily_spending.length > 0 ? (
-              <Box sx={{ height: 280, mt: 2 }}>
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={analytics.daily_spending}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="date" tick={{ fontSize: 11 }} />
-                    <YAxis tickFormatter={(value) => `₹${value}`} />
-                    <Tooltip formatter={(value) => currency(value)} />
-                    <Bar
-                      dataKey="total_amount"
-                      name="Daily expenses"
-                      fill="#2457d6"
-                      radius={[6, 6, 0, 0]}
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
               </Box>
             ) : (
-              <Typography color="text.secondary" sx={{ py: 4 }}>
-                Daily spending information is not available in this report.
-              </Typography>
-            )}
-          </Paper>
-
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              mt: 2.5,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
-            }}
-          >
-            <Typography fontWeight={700} fontSize={17} color="#172b4d">
-              AI Expense Classification
-            </Typography>
-
-            {classifiedTransactions.length === 0 ? (
-              <Typography color="text.secondary" sx={{ py: 3 }}>
-                Classification details are not available in this report.
-              </Typography>
-            ) : (
-              <Box sx={{ overflowX: "auto", mt: 2 }}>
-                <Box sx={{ minWidth: 600 }}>
-                  <Grid container sx={{ pb: 1, borderBottom: "1px solid #edf0f5" }}>
-                    <Grid item xs={3}>
-                      <Typography fontSize={12} color="text.secondary" fontWeight={700}>
-                        Description
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={2}>
-                      <Typography fontSize={12} color="text.secondary" fontWeight={700}>
-                        Category
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={2}>
-                      <Typography fontSize={12} color="text.secondary" fontWeight={700}>
-                        Type
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={2}>
-                      <Typography fontSize={12} color="text.secondary" fontWeight={700}>
-                        Amount
-                      </Typography>
-                    </Grid>
-                    <Grid item xs={3}>
-                      <Typography fontSize={12} color="text.secondary" fontWeight={700}>
-                        Status
-                      </Typography>
-                    </Grid>
-                  </Grid>
-
-                  {classifiedTransactions.map((item, index) => (
-                    <Grid
-                      container
-                      key={`${item.description}-${index}`}
-                      alignItems="center"
-                      sx={{ py: 1.5, borderBottom: "1px solid #edf0f5" }}
-                    >
-                      <Grid item xs={3}>
-                        <Typography fontSize={13}>{item.description}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography fontSize={13}>{item.category}</Typography>
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Chip size="small" label={item.transaction_type || "—"} />
-                      </Grid>
-                      <Grid item xs={2}>
-                        <Typography fontSize={13} fontWeight={600}>
-                          {currency(item.amount)}
-                        </Typography>
-                      </Grid>
-                      <Grid item xs={3}>
-                        <Chip
-                          size="small"
-                          color={item.classification_status === "classified" ? "success" : "default"}
-                          label={item.classification_status || "Available"}
-                        />
-                      </Grid>
-                    </Grid>
-                  ))}
-                </Box>
-              </Box>
-            )}
-          </Paper>
-
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              mt: 2.5,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
-            }}
-          >
-            <Typography fontWeight={700} fontSize={17} color="#172b4d">
-              Anomaly Detection
-            </Typography>
-
-            <Typography color="text.secondary" fontSize={13} sx={{ mt: 0.5, mb: 2 }}>
-              AI assessment of unusual transaction patterns.
-            </Typography>
-
-            {anomalies.length === 0 ? (
-              <Typography color="text.secondary">
-                No anomaly information available.
-              </Typography>
-            ) : (
-              <Stack spacing={1.5}>
-                {anomalies.map((item, index) => (
+              <Stack spacing={1.2}>
+                {visibleAnomalies.map((item, index) => (
                   <Box
                     key={`${item.description}-${index}`}
                     sx={{
-                      p: 2,
+                      p: 1.5,
                       borderRadius: 2,
-                      background: "#f8faff",
-                      border: "1px solid #edf0f5"
+                      bgcolor:
+                        item.anomaly_status === "anomaly"
+                          ? "#fffbeb"
+                          : "#f8fafc",
+                      border:
+                        item.anomaly_status === "anomaly"
+                          ? "1px solid #fde68a"
+                          : "1px solid #e2e8f0"
                     }}
                   >
-                    <Stack
-                      direction={{ xs: "column", sm: "row" }}
+                    <Box
+                      display="flex"
                       justifyContent="space-between"
+                      alignItems="center"
                       gap={1}
                     >
-                      <Box>
-                        <Typography fontWeight={700} fontSize={14}>
-                          {item.description}
-                        </Typography>
-
-                        <Typography color="text.secondary" fontSize={12}>
-                          {item.category} · {formatDate(item.date)}
-                        </Typography>
-                      </Box>
-
-                      <Stack direction="row" spacing={1} alignItems="center">
-                        <Typography fontWeight={700} fontSize={14}>
-                          {currency(item.amount)}
-                        </Typography>
-
-                        <Chip
-                          size="small"
-                          color={item.anomaly_status === "anomaly" ? "warning" : "default"}
-                          label={(item.anomaly_status || "unknown").replaceAll("_", " ")}
-                        />
-                      </Stack>
-                    </Stack>
-
-                    <Typography fontSize={13} color="text.secondary" sx={{ mt: 1 }}>
+                      <Typography fontWeight={700} fontSize={13} color="#0f172a">
+                        {item.description}
+                      </Typography>
+                      <Typography fontWeight={700} fontSize={13} color="#0f172a">
+                        {currency(item.amount)}
+                      </Typography>
+                    </Box>
+                    <Typography fontSize={11.5} color="#64748b">
+                      {item.category} · {formatDate(item.date)} ·{" "}
+                      {(item.anomaly_status || "unknown").replaceAll("_", " ")}
+                    </Typography>
+                    <Typography fontSize={12} color="#475569" sx={{ mt: 0.5 }}>
                       {item.reason}
                     </Typography>
                   </Box>
                 ))}
               </Stack>
             )}
-          </Paper>
 
-          <Paper
-            elevation={0}
-            sx={{
-              p: 3,
-              mt: 2.5,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
-            }}
-          >
-            <Stack direction="row" spacing={1} alignItems="center" mb={2}>
-              <Savings color="primary" />
-
-              <Typography fontWeight={700} fontSize={17} color="#172b4d">
-                AI Budget Recommendations
-              </Typography>
-            </Stack>
-
-            {budgetRecommendations.length === 0 ? (
-              <Typography color="text.secondary">
-                No budget recommendations available in this report.
-              </Typography>
-            ) : (
-              <Grid container spacing={2}>
-                {budgetRecommendations.map((item, index) => (
-                  <Grid item xs={12} md={6} key={`${item.category}-${index}`}>
-                    <Card
-                      elevation={0}
-                      sx={{
-                        height: "100%",
-                        border: "1px solid #e7edf5",
-                        borderRadius: 2
-                      }}
-                    >
-                      <CardContent>
-                        <Typography fontWeight={700} color="#172b4d">
-                          {item.category}
-                        </Typography>
-
-                        <Grid container spacing={1} sx={{ mt: 1 }}>
-                          <Grid item xs={6}>
-                            <Typography color="text.secondary" fontSize={12}>
-                              Observed spending
-                            </Typography>
-
-                            <Typography fontWeight={700}>
-                              {currency(item.current_spending)}
-                            </Typography>
-                          </Grid>
-
-                          <Grid item xs={6}>
-                            <Typography color="text.secondary" fontSize={12}>
-                              Suggested budget
-                            </Typography>
-
-                            <Typography fontWeight={700} color="#2457d6">
-                              {currency(item.recommended_budget)}
-                            </Typography>
-                          </Grid>
-                        </Grid>
-
-                        <Typography fontSize={12} color="text.secondary" sx={{ mt: 1 }}>
-                          Potential savings: {currency(item.potential_savings)}
-                        </Typography>
-
-                        <Divider sx={{ my: 1.5 }} />
-
-                        <Typography fontSize={13} color="text.secondary">
-                          {item.reason}
-                        </Typography>
-                      </CardContent>
-                    </Card>
-                  </Grid>
-                ))}
-              </Grid>
+            {anomalies.length > 0 && (
+              <Button
+                size="small"
+                endIcon={showAllAnomalies ? <ExpandLess /> : <ExpandMore />}
+                onClick={() => setShowAllAnomalies((prev) => !prev)}
+                sx={{
+                  mt: 1.5,
+                  alignSelf: "flex-start",
+                  textTransform: "none",
+                  color: "#475569",
+                  fontWeight: 600
+                }}
+              >
+                {showAllAnomalies
+                  ? "Show fewer"
+                  : `Inspect all ${anomalies.length} checked transactions`}
+              </Button>
             )}
           </Paper>
 
+          {/* Wealth Planner Callout Card */}
           <Paper
             elevation={0}
             sx={{
-              p: 3,
-              mt: 2.5,
-              border: "1px solid #e7edf5",
-              borderRadius: 3
+              p: 2.8,
+              border: "1px solid #99f6e4",
+              borderRadius: 3,
+              background: "linear-gradient(180deg, #f0fdfa 0%, #ffffff 100%)",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              gap: 2
             }}
           >
-            <Typography fontWeight={700} fontSize={17} color="#172b4d">
-              General Recommendations
-            </Typography>
-
-            {generalRecommendations.length === 0 ? (
-              <Typography color="text.secondary" sx={{ mt: 2 }}>
-                No general recommendations available in this report.
-              </Typography>
-            ) : (
-              <Stack spacing={1.5} sx={{ mt: 2 }}>
-                {generalRecommendations.map((item, index) => (
-                  <Box key={index} display="flex" gap={1.5}>
-                    <Chip
-                      size="small"
-                      label={index + 1}
-                      color="primary"
-                    />
-
-                    <Typography fontSize={14} color="#46546a">
-                      {item}
-                    </Typography>
-                  </Box>
-                ))}
+            <Box>
+              <Stack direction="row" spacing={1} alignItems="center" mb={1}>
+                <TrendingUp sx={{ color: "#0d9488", fontSize: 20 }} />
+                <Typography fontWeight={750} fontSize={16} color="#102a43">
+                  Wealth Planner
+                </Typography>
               </Stack>
-            )}
+              <Typography fontSize={13} color="#475569" lineHeight={1.6}>
+                Explore your <strong>Budget Insights</strong>, surplus{" "}
+                <strong>Investment Opportunities</strong> (stocks, REITs & live
+                market news), and your monthly <strong>Savings Planner</strong>.
+              </Typography>
+            </Box>
 
-            {analysis.overall_savings_summary && (
-              <>
-                <Divider sx={{ my: 2.5 }} />
-
-                <Typography fontWeight={700} fontSize={14}>
-                  Overall Savings Summary
-                </Typography>
-
-                <Typography
-                  color="text.secondary"
-                  fontSize={14}
-                  sx={{ mt: 1, lineHeight: 1.8 }}
-                >
-                  {analysis.overall_savings_summary}
-                </Typography>
-              </>
-            )}
-          </Paper>
-
-          {informationGaps.length > 0 && (
-            <Paper
-              elevation={0}
+            <Button
+              variant="contained"
+              onClick={() => navigate("/wealth-planner")}
               sx={{
-                p: 3,
-                mt: 2.5,
-                border: "1px solid #f0dfbd",
-                background: "#fffaf0",
-                borderRadius: 3
+                alignSelf: "flex-start",
+                textTransform: "none",
+                background: "#0d9488",
+                borderRadius: 2,
+                px: 2.2,
+                fontWeight: 650,
+                "&:hover": { background: "#0f766e" }
               }}
             >
-              <Typography fontWeight={700} fontSize={17} color="#8a5a13">
-                Information Gaps
-              </Typography>
-
-              <Typography color="text.secondary" fontSize={13} sx={{ mt: 0.5, mb: 2 }}>
-                Keep these limitations in mind when interpreting your analysis.
-              </Typography>
-
-              <Stack spacing={1.5}>
-                {informationGaps.map((item, index) => (
-                  <Typography key={index} fontSize={13} color="#72562f">
-                    • {item}
-                  </Typography>
-                ))}
-              </Stack>
-            </Paper>
-          )}
-
-          <Box display="flex" justifyContent="flex-end" mt={3}>
-            <Button
-              variant="outlined"
-              onClick={() => navigate("/history")}
-              sx={{ borderRadius: 2 }}
-            >
-              View All Analysis Reports
+              Open Wealth Planner →
             </Button>
-          </Box>
-        </>
+          </Paper>
+        </Box>
       )}
+
+      {/* Slim Expandable Technical Details (keeps dashboard clean & uncluttered) */}
+      {report &&
+        (classifiedTransactions.length > 0 || informationGaps.length > 0) && (
+          <Stack spacing={1.5} mt={2}>
+            {informationGaps.length > 0 && (
+              <Paper
+                elevation={0}
+                sx={{
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 2.5,
+                  bgcolor: "#fffdf7",
+                  overflow: "hidden"
+                }}
+              >
+                <Box
+                  onClick={() => setShowInfoGaps((prev) => !prev)}
+                  sx={{
+                    px: 2.5,
+                    py: 1.4,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between"
+                  }}
+                >
+                  <Stack direction="row" spacing={1} alignItems="center">
+                    <InfoOutlined sx={{ fontSize: 18, color: "#b45309" }} />
+                    <Typography fontSize={13} fontWeight={650} color="#92400e">
+                      Analysis Notes & Data Limitations ({informationGaps.length})
+                    </Typography>
+                  </Stack>
+                  {showInfoGaps ? (
+                    <ExpandLess sx={{ color: "#92400e" }} />
+                  ) : (
+                    <ExpandMore sx={{ color: "#92400e" }} />
+                  )}
+                </Box>
+                <Collapse in={showInfoGaps}>
+                  <Divider />
+                  <Box
+                    sx={{
+                      px: 2.5,
+                      py: 1.8,
+                      display: "grid",
+                      gridTemplateColumns: { xs: "1fr", md: "1fr 1fr" },
+                      gap: 1.2
+                    }}
+                  >
+                    {informationGaps.map((item, idx) => (
+                      <Typography key={idx} fontSize={12.5} color="#78350f">
+                        • {item}
+                      </Typography>
+                    ))}
+                  </Box>
+                </Collapse>
+              </Paper>
+            )}
+
+            {classifiedTransactions.length > 0 && (
+              <Paper
+                elevation={0}
+                sx={{
+                  border: "1px solid #e2e8f0",
+                  borderRadius: 2.5,
+                  overflow: "hidden"
+                }}
+              >
+                <Box
+                  onClick={() => setShowClassification((prev) => !prev)}
+                  sx={{
+                    px: 2.5,
+                    py: 1.4,
+                    cursor: "pointer",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between"
+                  }}
+                >
+                  <Typography fontSize={13} fontWeight={650} color="#334155">
+                    AI Transaction Classification ({classifiedTransactions.length})
+                  </Typography>
+                  {showClassification ? (
+                    <ExpandLess sx={{ color: "#64748b" }} />
+                  ) : (
+                    <ExpandMore sx={{ color: "#64748b" }} />
+                  )}
+                </Box>
+                <Collapse in={showClassification}>
+                  <Divider />
+                  <TableContainer>
+                    <Table size="small">
+                      <TableHead sx={{ bgcolor: "#f8fafc" }}>
+                        <TableRow>
+                          <TableCell sx={{ fontWeight: 700 }}>Description</TableCell>
+                          <TableCell sx={{ fontWeight: 700 }}>Category</TableCell>
+                          <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
+                          <TableCell sx={{ fontWeight: 700 }} align="right">
+                            Amount
+                          </TableCell>
+                          <TableCell sx={{ fontWeight: 700 }} align="right">
+                            Status
+                          </TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {classifiedTransactions.map((item, index) => (
+                          <TableRow key={`${item.description}-${index}`}>
+                            <TableCell>{item.description}</TableCell>
+                            <TableCell>{item.category}</TableCell>
+                            <TableCell>
+                              <Chip
+                                size="small"
+                                label={item.transaction_type || "—"}
+                                sx={{ textTransform: "capitalize" }}
+                              />
+                            </TableCell>
+                            <TableCell align="right" sx={{ fontWeight: 600 }}>
+                              {currency(item.amount)}
+                            </TableCell>
+                            <TableCell align="right">
+                              <Chip
+                                size="small"
+                                color={
+                                  item.classification_status === "classified"
+                                    ? "success"
+                                    : "default"
+                                }
+                                label={item.classification_status || "Available"}
+                              />
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </TableContainer>
+                </Collapse>
+              </Paper>
+            )}
+          </Stack>
+        )}
     </Box>
   );
 }

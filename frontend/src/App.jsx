@@ -7,10 +7,10 @@ import AppLayout from "./layouts/AppLayout";
 
 import Login from "./pages/Login";
 import Register from "./pages/Register";
-import Dashboard from "./pages/Dashboard";
 import Transactions from "./pages/Transactions";
 import Budgets from "./pages/Budgets";
 import Insights from "./pages/Insights";
+import WealthPlanner from "./pages/WealthPlanner";
 import History from "./pages/History";
 
 function App() {
@@ -23,10 +23,14 @@ function App() {
 
           <Route element={<ProtectedRoute />}>
             <Route element={<AppLayout />}>
-              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/dashboard" element={<Insights />} />
               <Route path="/transactions" element={<Transactions />} />
               <Route path="/budgets" element={<Budgets />} />
-              <Route path="/insights" element={<Insights />} />
+              <Route path="/wealth-planner" element={<WealthPlanner />} />
+              <Route
+                path="/insights"
+                element={<Navigate to="/dashboard" replace />}
+              />
               <Route path="/history" element={<History />} />
             </Route>
           </Route>

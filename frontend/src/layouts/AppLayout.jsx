@@ -20,7 +20,7 @@ import {
   Dashboard,
   ReceiptLong,
   Savings,
-  Assessment,
+  TrendingUp,
   History,
   Logout,
   Menu,
@@ -35,7 +35,7 @@ const navigationItems = [
   { label: "Dashboard", path: "/dashboard", icon: <Dashboard /> },
   { label: "Transactions", path: "/transactions", icon: <ReceiptLong /> },
   { label: "Budgets", path: "/budgets", icon: <Savings /> },
-  { label: "AI Insights", path: "/insights", icon: <Assessment /> },
+  { label: "Wealth Planner", path: "/wealth-planner", icon: <TrendingUp /> },
   { label: "Analysis History", path: "/history", icon: <History /> }
 ];
 
@@ -362,9 +362,8 @@ function AppLayout() {
         <Box
           component="main"
           sx={{
-            p: { xs: 2, sm: 3, md: 4 },
-            maxWidth: 1600,
-            mx: "auto",
+            px: { xs: 2, sm: 3, md: 3.5 },
+            py: { xs: 2, sm: 2.5, md: 3 },
             width: "100%"
           }}
         >

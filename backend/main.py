@@ -37,6 +37,7 @@ from transactions import router as transaction_router
 from budgets import router as budget_router
 from analysis_history import router as analysis_history_router
 from analysis import router as analysis_router
+from investment_insights import router as investment_insights_router
 from cors_config import configure_cors
 
 
@@ -78,6 +79,7 @@ app.include_router(transaction_router)
 app.include_router(budget_router)
 app.include_router(analysis_history_router)
 app.include_router(analysis_router)
+app.include_router(investment_insights_router)
 
 
 # --------------------------------------------------

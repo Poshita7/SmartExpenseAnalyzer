@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
@@ -15,7 +14,9 @@ import {
   Paper,
   Stack,
   TextField,
-  Typography
+  Typography,
+  InputAdornment,
+  Divider
 } from "@mui/material";
 
 import {
@@ -44,6 +45,13 @@ const formatAmount = (amount) =>
 const getCurrentMonth = () => {
   const now = new Date();
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+};
+
+const cardStyle = {
+  border: "1px solid #e7ebf3",
+  borderRadius: 3,
+  boxShadow: "0 3px 12px rgba(15,35,70,0.035)",
+  bgcolor: "#ffffff"
 };
 
 function Budgets() {
@@ -95,7 +103,6 @@ function Budgets() {
     fetchData();
   }, []);
 
-  // Calculate current-month expenses for each budget category.
   const budgetDetails = useMemo(() => {
     return budgets.map((budget) => {
       const spent = transactions
@@ -250,23 +257,61 @@ function Budgets() {
     };
   };
 
+  const summaryCards = [
+    {
+      title: "Total Budget",
+      value: formatAmount(totalBudget),
+      icon: <AccountBalanceWallet />,
+      color: "#2457d6",
+      bg: "#edf3ff"
+    },
+    {
+      title: "Amount Spent",
+      value: formatAmount(totalSpent),
+      icon: <TrendingUp />,
+      color: "#d34b53",
+      bg: "#fff0f0"
+    },
+    {
+      title: "Remaining Budget",
+      value: formatAmount(totalRemaining),
+      icon: <Savings />,
+      color: totalRemaining >= 0 ? "#16845b" : "#d34b53",
+      bg: totalRemaining >= 0 ? "#eaf7f0" : "#fff0f0"
+    }
+  ];
+
   return (
-    <Box sx={{ p: { xs: 2, md: 4 }, maxWidth: 1500, mx: "auto" }}>
-      {/* Page heading */}
+    <Box
+      sx={{
+        width: "100%",
+        minHeight: "100%",
+        px: { xs: 2, sm: 2.5, md: 3 },
+        py: { xs: 2, md: 2.5 },
+        bgcolor: "#f7f9fc",
+        boxSizing: "border-box"
+      }}
+    >
+      {/* PAGE HEADER */}
       <Stack
         direction={{ xs: "column", sm: "row" }}
         justifyContent="space-between"
         alignItems={{ xs: "stretch", sm: "center" }}
-        spacing={2}
-        sx={{ mb: 4 }}
+        spacing={1.5}
+        sx={{ mb: 2.5 }}
       >
         <Box>
-          <Typography variant="h4" fontWeight={700} color="#172b4d">
+          <Typography
+            variant="h4"
+            fontWeight={750}
+            color="#172b4d"
+            sx={{ letterSpacing: "-0.6px" }}
+          >
             Budgets
           </Typography>
 
-          <Typography color="text.secondary" sx={{ mt: 0.5 }}>
-            Set monthly spending limits and stay in control of your money.
+          <Typography color="#758198" variant="body2" sx={{ mt: 0.4 }}>
+            Plan your monthly spending and stay in control of your finances.
           </Typography>
         </Box>
 
@@ -278,8 +323,14 @@ function Budgets() {
             bgcolor: "#2457d6",
             textTransform: "none",
             borderRadius: 2,
-            px: 3,
-            py: 1.2
+            px: 2.5,
+            py: 1.1,
+            fontWeight: 650,
+            boxShadow: "0 4px 12px rgba(36,87,214,0.2)",
+            "&:hover": {
+              bgcolor: "#1946b8",
+              boxShadow: "0 5px 14px rgba(36,87,214,0.28)"
+            }
           }}
         >
           Create Budget
@@ -287,120 +338,168 @@ function Budgets() {
       </Stack>
 
       {error && !open && (
-        <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError("")}>
+        <Alert
+          severity="error"
+          sx={{ mb: 2, borderRadius: 2 }}
+          onClose={() => setError("")}
+        >
           {error}
         </Alert>
       )}
 
       {success && (
-        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccess("")}>
+        <Alert
+          severity="success"
+          sx={{ mb: 2, borderRadius: 2 }}
+          onClose={() => setSuccess("")}
+        >
           {success}
         </Alert>
       )}
 
       {loading ? (
-        <Box sx={{ display: "flex", justifyContent: "center", p: 8 }}>
-          <CircularProgress />
+        <Box
+          sx={{
+            display: "flex",
+            justifyContent: "center",
+            alignItems: "center",
+            p: 6
+          }}
+        >
+          <CircularProgress size={30} />
         </Box>
       ) : (
         <>
-          {/* Budget summary cards */}
+          {/* SUMMARY CARDS */}
           <Box
             sx={{
               display: "grid",
               gridTemplateColumns: {
                 xs: "1fr",
-                sm: "repeat(2, 1fr)",
-                lg: "repeat(3, 1fr)"
+                sm: "repeat(3, minmax(0, 1fr))"
               },
               gap: 2,
-              mb: 4
+              mb: 2
             }}
           >
-            <Paper sx={{ p: 3, borderRadius: 3 }}>
-              <Stack direction="row" justifyContent="space-between">
-                <Box>
-                  <Typography color="text.secondary" variant="body2">
-                    Total Budget
-                  </Typography>
+            {summaryCards.map((card) => (
+              <Paper
+                key={card.title}
+                sx={{
+                  ...cardStyle,
+                  p: { xs: 2, md: 2.3 },
+                  transition: "all 0.2s ease",
+                  "&:hover": {
+                    transform: "translateY(-2px)",
+                    boxShadow: "0 7px 20px rgba(15,35,70,0.07)"
+                  }
+                }}
+              >
+                <Stack
+                  direction="row"
+                  justifyContent="space-between"
+                  alignItems="center"
+                  spacing={1}
+                >
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography
+                      variant="body2"
+                      color="#758198"
+                      fontWeight={550}
+                    >
+                      {card.title}
+                    </Typography>
 
-                  <Typography variant="h5" fontWeight={700} sx={{ mt: 1 }}>
-                    {formatAmount(totalBudget)}
-                  </Typography>
-                </Box>
+                    <Typography
+                      variant="h5"
+                      fontWeight={750}
+                      sx={{
+                        mt: 1,
+                        color: card.color,
+                        letterSpacing: "-0.4px",
+                        overflowWrap: "anywhere"
+                      }}
+                    >
+                      {card.value}
+                    </Typography>
+                  </Box>
 
-                <AccountBalanceWallet sx={{ color: "#2457d6", fontSize: 34 }} />
-              </Stack>
-            </Paper>
-
-            <Paper sx={{ p: 3, borderRadius: 3 }}>
-              <Stack direction="row" justifyContent="space-between">
-                <Box>
-                  <Typography color="text.secondary" variant="body2">
-                    Amount Spent
-                  </Typography>
-
-                  <Typography
-                    variant="h5"
-                    fontWeight={700}
-                    color="error.main"
-                    sx={{ mt: 1 }}
+                  <Box
+                    sx={{
+                      width: 46,
+                      height: 46,
+                      flexShrink: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      borderRadius: 2.5,
+                      bgcolor: card.bg,
+                      color: card.color,
+                      "& svg": { fontSize: 25 }
+                    }}
                   >
-                    {formatAmount(totalSpent)}
-                  </Typography>
-                </Box>
-
-                <TrendingUp sx={{ color: "#d14343", fontSize: 34 }} />
-              </Stack>
-            </Paper>
-
-            <Paper sx={{ p: 3, borderRadius: 3 }}>
-              <Stack direction="row" justifyContent="space-between">
-                <Box>
-                  <Typography color="text.secondary" variant="body2">
-                    Remaining Budget
-                  </Typography>
-
-                  <Typography
-                    variant="h5"
-                    fontWeight={700}
-                    color={totalRemaining >= 0 ? "success.main" : "error.main"}
-                    sx={{ mt: 1 }}
-                  >
-                    {formatAmount(totalRemaining)}
-                  </Typography>
-                </Box>
-
-                <Savings sx={{ color: "#21966b", fontSize: 34 }} />
-              </Stack>
-            </Paper>
+                    {card.icon}
+                  </Box>
+                </Stack>
+              </Paper>
+            ))}
           </Box>
 
-          {/* Monthly budget cards */}
-          <Box sx={{ mb: 3 }}>
-            <Typography variant="h6" fontWeight={700}>
-              Monthly Budgets
-            </Typography>
+          {/* BUDGET SECTION HEADER */}
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            justifyContent="space-between"
+            alignItems={{ xs: "flex-start", sm: "center" }}
+            sx={{ mb: 1.5 }}
+          >
+            <Box>
+              <Typography
+                variant="h6"
+                fontWeight={750}
+                color="#172b4d"
+              >
+                Monthly Budgets
+              </Typography>
 
-            <Typography variant="body2" color="text.secondary">
-              Your category-wise spending for {new Date().toLocaleString("en-IN", {
-                month: "long",
-                year: "numeric"
-              })}
-            </Typography>
-          </Box>
+              <Typography variant="body2" color="#8793a8">
+                Category-wise spending for{" "}
+                {new Date().toLocaleString("en-IN", {
+                  month: "long",
+                  year: "numeric"
+                })}
+              </Typography>
+            </Box>
+
+            <Chip
+              size="small"
+              label={`${budgetDetails.length} Categories`}
+              sx={{
+                mt: { xs: 1, sm: 0 },
+                bgcolor: "#edf3ff",
+                color: "#2457d6",
+                fontWeight: 650,
+                borderRadius: 1.5
+              }}
+            />
+          </Stack>
 
           {budgetDetails.length === 0 ? (
-            <Paper sx={{ p: 6, borderRadius: 3, textAlign: "center" }}>
+            <Paper
+              sx={{
+                ...cardStyle,
+                p: 5,
+                textAlign: "center"
+              }}
+            >
               <AccountBalanceWallet
-                sx={{ fontSize: 48, color: "text.secondary", mb: 1 }}
+                sx={{ fontSize: 45, color: "#9aa8bd", mb: 1 }}
               />
 
-              <Typography variant="h6" fontWeight={700}>
+              <Typography variant="h6" fontWeight={750} color="#172b4d">
                 No budgets created yet
               </Typography>
 
-              <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
+              <Typography color="#8793a8" variant="body2" sx={{ mt: 0.8, mb: 2.5 }}>
                 Create your first monthly budget to start tracking your spending.
               </Typography>
 
@@ -410,7 +509,8 @@ function Budgets() {
                 onClick={openAddDialog}
                 sx={{
                   bgcolor: "#2457d6",
-                  textTransform: "none"
+                  textTransform: "none",
+                  borderRadius: 2
                 }}
               >
                 Create Your First Budget
@@ -422,7 +522,7 @@ function Budgets() {
                 display: "grid",
                 gridTemplateColumns: {
                   xs: "1fr",
-                  md: "repeat(2, 1fr)"
+                  md: "repeat(2, minmax(0, 1fr))"
                 },
                 gap: 2
               }}
@@ -434,60 +534,109 @@ function Budgets() {
                   <Paper
                     key={budget.id}
                     sx={{
-                      p: 3,
-                      borderRadius: 3,
-                      border: "1px solid #e8edf5"
+                      ...cardStyle,
+                      p: { xs: 2, md: 2.3 },
+                      transition: "all 0.2s ease",
+                      "&:hover": {
+                        borderColor: "#d4def0",
+                        boxShadow: "0 7px 20px rgba(15,35,70,0.065)",
+                        transform: "translateY(-2px)"
+                      }
                     }}
                   >
+                    {/* CATEGORY AND ACTIONS */}
                     <Stack
                       direction="row"
                       justifyContent="space-between"
-                      alignItems="flex-start"
-                      spacing={2}
+                      alignItems="center"
+                      spacing={1}
                     >
-                      <Box>
-                        <Typography variant="h6" fontWeight={700}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Typography
+                          variant="h6"
+                          fontWeight={750}
+                          color="#172b4d"
+                        >
                           {budget.category}
                         </Typography>
 
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="caption" color="#8793a8">
                           Monthly spending limit
                         </Typography>
                       </Box>
 
-                      <Stack direction="row" spacing={0.5}>
+                      <Stack direction="row" spacing={0.7}>
                         <IconButton
-                          color="primary"
+                          size="small"
                           onClick={() => openEditDialog(budget)}
                           aria-label="Edit budget"
+                          sx={{
+                            color: "#2457d6",
+                            bgcolor: "#edf3ff",
+                            "&:hover": { bgcolor: "#dce8ff" }
+                          }}
                         >
-                          <Edit />
+                          <Edit fontSize="small" />
                         </IconButton>
 
                         <IconButton
-                          color="error"
+                          size="small"
                           onClick={() => handleDelete(budget.id)}
                           aria-label="Delete budget"
+                          sx={{
+                            color: "#d34b53",
+                            bgcolor: "#fff0f0",
+                            "&:hover": { bgcolor: "#ffe1e1" }
+                          }}
                         >
-                          <Delete />
+                          <Delete fontSize="small" />
                         </IconButton>
                       </Stack>
                     </Stack>
 
-                    <Box sx={{ mt: 3 }}>
+                    {/* SPENDING INFORMATION */}
+                    <Box sx={{ mt: 2.5 }}>
                       <Stack
                         direction="row"
                         justifyContent="space-between"
                         alignItems="baseline"
-                        sx={{ mb: 1 }}
+                        spacing={1}
+                        sx={{ mb: 1.2 }}
                       >
-                        <Typography variant="h5" fontWeight={700}>
-                          {formatAmount(budget.spent)}
-                        </Typography>
+                        <Box>
+                          <Typography
+                            variant="caption"
+                            color="#8793a8"
+                            fontWeight={550}
+                          >
+                            Amount spent
+                          </Typography>
 
-                        <Typography variant="body2" color="text.secondary">
-                          of {formatAmount(budget.monthly_budget)}
-                        </Typography>
+                          <Typography
+                            variant="h5"
+                            fontWeight={750}
+                            color="#172b4d"
+                          >
+                            {formatAmount(budget.spent)}
+                          </Typography>
+                        </Box>
+
+                        <Box sx={{ textAlign: "right" }}>
+                          <Typography
+                            variant="caption"
+                            color="#8793a8"
+                          >
+                            Budget limit
+                          </Typography>
+
+                          <Typography
+                            variant="body2"
+                            fontWeight={700}
+                            color="#53627a"
+                          >
+                            {formatAmount(budget.monthly_budget)}
+                          </Typography>
+                        </Box>
                       </Stack>
 
                       <LinearProgress
@@ -495,40 +644,67 @@ function Budgets() {
                         value={Math.min(budget.percentage, 100)}
                         color={status.progressColor}
                         sx={{
-                          height: 10,
+                          height: 9,
                           borderRadius: 5,
-                          bgcolor: "#edf0f5"
+                          bgcolor: "#edf0f5",
+                          "& .MuiLinearProgress-bar": {
+                            borderRadius: 5
+                          }
                         }}
                       />
 
+                      {/* STATUS */}
                       <Stack
                         direction="row"
                         justifyContent="space-between"
                         alignItems="center"
-                        sx={{ mt: 1.5 }}
+                        sx={{ mt: 1.3 }}
                       >
                         <Chip
                           size="small"
                           label={status.label}
                           color={status.color}
                           variant="outlined"
+                          sx={{
+                            fontWeight: 600,
+                            fontSize: "0.7rem"
+                          }}
                         />
 
-                        <Typography variant="body2" fontWeight={600}>
+                        <Typography
+                          variant="body2"
+                          fontWeight={750}
+                          color="#46546b"
+                        >
                           {budget.percentage.toFixed(1)}%
                         </Typography>
                       </Stack>
 
-                      <Typography
-                        variant="body2"
-                        color={budget.remaining >= 0 ? "success.main" : "error.main"}
-                        fontWeight={600}
-                        sx={{ mt: 2 }}
+                      <Divider sx={{ my: 1.5, borderColor: "#edf0f5" }} />
+
+                      <Stack
+                        direction="row"
+                        justifyContent="space-between"
+                        alignItems="center"
                       >
-                        {budget.remaining >= 0
-                          ? `${formatAmount(budget.remaining)} remaining`
-                          : `${formatAmount(Math.abs(budget.remaining))} over budget`}
-                      </Typography>
+                        <Typography variant="caption" color="#8793a8">
+                          {budget.remaining >= 0
+                            ? "Available balance"
+                            : "Amount exceeded"}
+                        </Typography>
+
+                        <Typography
+                          variant="body2"
+                          fontWeight={750}
+                          color={
+                            budget.remaining >= 0
+                              ? "#16845b"
+                              : "#d34b53"
+                          }
+                        >
+                          {formatAmount(Math.abs(budget.remaining))}
+                        </Typography>
+                      </Stack>
                     </Box>
                   </Paper>
                 );
@@ -538,21 +714,38 @@ function Budgets() {
         </>
       )}
 
-      {/* Add/Edit Budget Dialog */}
-      <Dialog open={open} onClose={closeDialog} fullWidth maxWidth="sm">
+      {/* ADD / EDIT BUDGET DIALOG */}
+      <Dialog
+        open={open}
+        onClose={closeDialog}
+        fullWidth
+        maxWidth="sm"
+        PaperProps={{
+          sx: {
+            borderRadius: 3,
+            boxShadow: "0 20px 60px rgba(15,35,70,0.18)"
+          }
+        }}
+      >
         <Box component="form" onSubmit={handleSubmit}>
-          <DialogTitle fontWeight={700}>
+          <DialogTitle
+            sx={{
+              fontWeight: 750,
+              color: "#172b4d",
+              pb: 1
+            }}
+          >
             {editingId !== null ? "Edit Budget" : "Create New Budget"}
           </DialogTitle>
 
           <DialogContent>
             {error && (
-              <Alert severity="error" sx={{ mb: 2 }}>
+              <Alert severity="error" sx={{ mb: 2, borderRadius: 2 }}>
                 {error}
               </Alert>
             )}
 
-            <Stack spacing={2.5} sx={{ mt: 1 }}>
+            <Stack spacing={2} sx={{ mt: 1 }}>
               <TextField
                 label="Category"
                 name="category"
@@ -591,7 +784,10 @@ function Budgets() {
               sx={{
                 bgcolor: "#2457d6",
                 textTransform: "none",
-                px: 3
+                px: 3,
+                borderRadius: 2,
+                fontWeight: 650,
+                "&:hover": { bgcolor: "#1946b8" }
               }}
             >
               {saving
